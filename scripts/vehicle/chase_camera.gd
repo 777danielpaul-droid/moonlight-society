@@ -23,6 +23,7 @@ const MODE_NAMES: Array[String] = [
 var target_car: CarController
 var on_foot_target: Node3D
 var on_foot_mode: bool = false
+var on_foot_first_person: bool = false
 var current_mode: int = CameraMode.CHASE_DYNAMIC
 var orbit_mode: bool = false
 var inspect_mode: bool = false
@@ -70,9 +71,21 @@ func _ready() -> void:
 
 func _sync_cockpit_visibility() -> void:
 	var want_cockpit := (current_mode == CameraMode.COCKPIT) and (not orbit_mode) and (not inspect_mode) and (not on_foot_mode)
-	near = 0.05 if want_cockpit else (0.18 if on_foot_mode else 0.45)
+	near = 0.05 if (want_cockpit or (on_foot_mode and on_foot_first_person)) else (0.18 if on_foot_mode else 0.45)
 	if target_car and target_car.visual_builder:
 		target_car.visual_builder.set_cockpit_view(want_cockpit)
+	if on_foot_target and on_foot_target.has_method("set_first_person_hidden"):
+		on_foot_target.call("set_first_person_hidden", on_foot_mode and on_foot_first_person)
+
+
+func toggle_on_foot_first_person() -> bool:
+	on_foot_first_person = not on_foot_first_person
+	if on_foot_first_person:
+		_foot_target_pitch = clampf(_foot_target_pitch, -1.25, 1.25)
+	else:
+		_foot_target_pitch = clampf(_foot_target_pitch, -0.22, 0.95)
+	_sync_cockpit_visibility()
+	return on_foot_first_person
 
 
 func add_impact_shake(intensity: float) -> void:
@@ -142,16 +155,16 @@ func _input(event: InputEvent) -> void:
 	if on_foot_mode:
 		if event is InputEventMouseButton:
 			var mb := event as InputEventMouseButton
-			if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
-				_mouse_dragging = mb.pressed
-			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-				_foot_target_dist = clampf(_foot_target_dist - 0.35, 2.2, 6.2)
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_foot_target_dist = clampf(_foot_target_dist - 0.35, 2.0, 6.2)
 			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				_foot_target_dist = clampf(_foot_target_dist + 0.35, 2.2, 6.2)
-		elif event is InputEventMouseMotion and _mouse_dragging:
+				_foot_target_dist = clampf(_foot_target_dist + 0.35, 2.0, 6.2)
+		elif event is InputEventMouseMotion:
 			var mm := event as InputEventMouseMotion
-			_foot_target_yaw -= mm.relative.x * 0.0072
-			_foot_target_pitch = clampf(_foot_target_pitch + mm.relative.y * 0.0055, -0.18, 0.95)
+			_foot_target_yaw -= mm.relative.x * 0.0038
+			var p_min := -1.25 if on_foot_first_person else -0.22
+			var p_max := 1.25 if on_foot_first_person else 0.95
+			_foot_target_pitch = clampf(_foot_target_pitch + mm.relative.y * 0.0034, p_min, p_max)
 		return
 	if not inspect_mode:
 		return
@@ -390,16 +403,26 @@ func _update_cockpit_camera(delta: float) -> void:
 
 
 func _update_on_foot_camera(delta: float) -> void:
-	# Allow Q/E keyboard orbit as convenient laptop fallback alongside mouse drag
-	if Input.is_key_pressed(KEY_Q):
-		_foot_target_yaw += delta * 2.1
-	if Input.is_key_pressed(KEY_E):
-		pass # E is reserved for Workshop Repair interaction
-
-	var k := 1.0 - exp(-14.0 * delta)
+	var k := 1.0 - exp(-22.0 * delta)
 	_foot_yaw = lerpf(_foot_yaw, _foot_target_yaw, k)
 	_foot_pitch = lerpf(_foot_pitch, _foot_target_pitch, k)
-	_foot_dist = lerpf(_foot_dist, _foot_target_dist, k)
+	_foot_dist = lerpf(_foot_dist, _foot_target_dist, 1.0 - exp(-12.0 * delta))
+
+	if on_foot_first_person:
+		# Crisp First-Person Eye-Level Camera with subtle natural walking head-bob!
+		var bob := 0.0
+		if on_foot_target is CharacterBody3D:
+			var cb := on_foot_target as CharacterBody3D
+			var hspd := Vector2(cb.velocity.x, cb.velocity.z).length()
+			if hspd > 0.35 and cb.is_on_floor():
+				bob = sin(_cinematic_time * (11.5 if hspd > 6.0 else 7.5)) * 0.035
+		var eye_pos := on_foot_target.global_position + Vector3(0.0, 1.62 + bob, 0.0)
+		global_position = eye_pos
+		global_rotation = Vector3(-_foot_pitch, _foot_yaw, 0.0)
+		_current_pos = eye_pos
+		_current_look = eye_pos - global_transform.basis.z * 10.0
+		fov = lerpf(fov, 72.0, 1.0 - exp(-10.0 * delta))
+		return
 
 	var focus := on_foot_target.global_position + Vector3(0.0, 1.48, 0.0)
 	var horiz := cos(_foot_pitch) * _foot_dist
@@ -407,9 +430,9 @@ func _update_on_foot_camera(delta: float) -> void:
 	var desired := focus + Vector3(sin(_foot_yaw) * horiz, vert, cos(_foot_yaw) * horiz)
 	desired.y = maxf(desired.y, on_foot_target.global_position.y + 0.35)
 
-	_current_pos = _current_pos.lerp(desired, 1.0 - exp(-16.0 * delta))
-	_current_look = _current_look.lerp(focus, 1.0 - exp(-18.0 * delta))
+	_current_pos = _current_pos.lerp(desired, 1.0 - exp(-18.0 * delta))
+	_current_look = _current_look.lerp(focus, 1.0 - exp(-20.0 * delta))
 	global_position = _current_pos
 	if global_position.distance_squared_to(_current_look) > 0.01:
 		look_at(_current_look, Vector3.UP)
-	fov = lerpf(fov, 64.0, 1.0 - exp(-8.0 * delta))
+	fov = lerpf(fov, 66.0, 1.0 - exp(-8.0 * delta))

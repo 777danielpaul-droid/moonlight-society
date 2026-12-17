@@ -64,6 +64,34 @@ const CRACKLE_PATHS: Array[String] = [
 const TURBO_FLUTTER_PATH := "res://assets/audio/engine/turbo_flutter.wav"
 
 const CAR_PROFILES: Dictionary = {
+	"e_scooter": {
+		"bank": "mech",
+		"bank_pitch_mult": 1.0,
+		"bank_mix": 0.0,
+		"mech_mix": 0.08,
+		"pitch_mult": 1.48,
+		"sub_gain": 0.0,
+		"turbo_gain": 0.16,
+		"has_turbo": false,
+		"has_shift_pop": false,
+		"crackle_gain": 0.0,
+		"crackle_pitch": 1.0,
+		"drive_max": 0.01,
+	},
+	"peugeot_106_rallye": {
+		"bank": "mech",
+		"bank_pitch_mult": 1.0,
+		"bank_mix": 0.0,
+		"mech_mix": 0.68,
+		"pitch_mult": 1.06,
+		"sub_gain": 0.18,
+		"turbo_gain": 0.0,
+		"has_turbo": false,
+		"has_shift_pop": false,
+		"crackle_gain": 0.0,
+		"crackle_pitch": 1.15,
+		"drive_max": 0.10,
+	},
 	"ferrari_f8_lbwk": {
 		"bank": "f8",
 		"bank_pitch_mult": 0.86, # Rich, velvety Italian F8 V8 howl (ZERO chipmunk pitch!)
@@ -141,6 +169,8 @@ var _crackle_streams: Array[AudioStreamWAV] = []
 var _blip_stream: AudioStreamWAV
 var _crash_stream: AudioStreamWAV
 var _repair_stream: AudioStreamWAV
+var _thunder_stream: AudioStreamWAV
+var _thunder_player: AudioStreamPlayer
 
 # Live DSP Bus effects
 var _engine_bus_name: String = "EngineBus"
@@ -154,6 +184,7 @@ var _fx_reverb: AudioEffectReverb
 var _prev_throttle: float = 0.0
 var _prev_gear: int = 1
 var _smooth_load: float = 0.25
+var _smooth_shift_cut: float = 1.0
 var _shift_cut_timer: float = 0.0
 var _overrun_pops_left: int = 0
 var _overrun_next_pop_timer: float = 0.0
@@ -178,6 +209,10 @@ func _ready() -> void:
 	_blip_stream = _gen_ui_blip(880.0, 0.12)
 	_crash_stream = _gen_crash_impact_wav()
 	_repair_stream = _gen_repair_wrench_wav()
+	_thunder_stream = _gen_thunder_wav()
+	_thunder_player = AudioStreamPlayer.new()
+	_thunder_player.stream = _thunder_stream
+	add_child(_thunder_player)
 	_ui_player = AudioStreamPlayer.new()
 	_ui_player.stream = _blip_stream
 	add_child(_ui_player)
@@ -254,9 +289,12 @@ func _load_looping_wav(path: String) -> AudioStreamWAV:
 		var wav := (res as AudioStreamWAV).duplicate() as AudioStreamWAV
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
-		var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
-		var ch := 2 if wav.stereo else 1
-		wav.loop_end = int(wav.data.size() / (bytes_per_sample * ch))
+		var frame_count := int(round(wav.get_length() * float(wav.mix_rate)))
+		if frame_count <= 0:
+			var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
+			var ch := 2 if wav.stereo else 1
+			frame_count = int(wav.data.size() / (bytes_per_sample * ch))
+		wav.loop_end = maxi(1, frame_count)
 		return wav
 	return null
 
@@ -432,6 +470,9 @@ func on_gear_shifted(new_gear: int) -> void:
 		return
 	var is_down := new_gear < _prev_gear
 	_prev_gear = new_gear
+	var prof := _get_current_profile()
+	if not bool(prof.get("has_shift_pop", true)):
+		return
 	if target_car.speed_kmh < 28.0:
 		return
 	if target_car.nitro_active and not is_down:
@@ -538,9 +579,11 @@ func _process(delta: float) -> void:
 					_crackle_player.stop()
 		else:
 			if _prev_throttle > 0.38 and _throttle_hold_time > 0.15 and rpm > 2750.0 and _overrun_cooldown <= 0.0:
-				var rpm_strength := clampf((rpm - 2400.0) / 4800.0, 0.55, 1.15)
-				_trigger_crackle_volley(randi() % 3, rpm_strength)
-				_overrun_cooldown = 0.55
+				var c_gain := float(prof.get("crackle_gain", 0.0))
+				if c_gain > 0.02:
+					var rpm_strength := clampf((rpm - 2400.0) / 4800.0, 0.55, 1.15)
+					_trigger_crackle_volley(randi() % 3, rpm_strength)
+					_overrun_cooldown = 0.55
 				if has_turbo and rpm > 4800.0:
 					_play_turbo_flutter(clampf((rpm - 4400.0) / 4000.0, 0.4, 1.0))
 			_throttle_hold_time = maxf(0.0, _throttle_hold_time - dt * 3.0)
@@ -559,7 +602,9 @@ func _process(delta: float) -> void:
 			var max_drv: float = float(prof["drive_max"])
 			_engine_drive.drive = lerpf(0.05, max_drv, clampf(_smooth_load * (0.45 + 0.55 * rpm_norm), 0.0, 1.0))
 
-		var shift_cut := 0.32 if _shift_cut_timer > 0.0 else 1.0
+		var target_shift_cut := 0.36 if _shift_cut_timer > 0.0 else 1.0
+		_smooth_shift_cut = lerpf(_smooth_shift_cut, target_shift_cut, 1.0 - exp(-42.0 * dt))
+		var shift_cut := _smooth_shift_cut
 
 		# 1. Exact-RPM phase-locked dedicated sound banks (Ferrari F8 Flat-Plane V8 / BMW M4 S55/S58 Inline-6!)
 		var bank_id: String = str(prof.get("bank", "mech"))
@@ -697,16 +742,14 @@ func _gen_turbo_whine_loop() -> AudioStreamWAV:
 	var count := int(SAMPLE_RATE * 0.4)
 	var buf := PackedFloat32Array()
 	buf.resize(count)
-	var lp := 0.0
 	var c1 := roundf(1180.0 * 0.4)
 	var c2 := roundf(2360.0 * 0.4)
+	var c3 := roundf(3540.0 * 0.4)
 	for i in range(count):
 		var u := float(i) / float(count)
-		var w := randf_range(-1.0, 1.0)
-		lp = lerpf(lp, w, 0.35)
-		var air := (w - lp) * 0.25
-		var whistle := sin(TAU * c1 * u) * 0.52 + sin(TAU * c2 * u) * 0.22
-		buf[i] = clampf((whistle + air) * 0.42, -0.85, 0.85)
+		# Pure integer-harmonic phase-locked whistle -> 100% click-free seamless loop!
+		var whistle := sin(TAU * c1 * u) * 0.52 + sin(TAU * c2 * u) * 0.22 + sin(TAU * c3 * u) * 0.08
+		buf[i] = clampf(whistle * 0.38, -0.85, 0.85)
 	return _pack_pcm16_wav(buf, true)
 
 
@@ -799,4 +842,35 @@ func _gen_repair_wrench_wav() -> AudioStreamWAV:
 			var c3 := sin(TAU * 1318.5 * ct) * 0.28 # E6
 			s = (c1 + c2 + c3) * env * 0.55
 		buf[i] = clampf(s, -0.92, 0.92)
+	return _pack_pcm16_wav(buf, false)
+
+
+func play_thunder(intensity: float = 0.85) -> void:
+	if not _thunder_player or not _thunder_stream:
+		return
+	var master_vol := float(GameState.settings.get("master_volume", 0.85))
+	var sfx_vol := float(GameState.settings.get("sfx_volume", 0.85)) * master_vol
+	if sfx_vol <= 0.01:
+		return
+	_thunder_player.pitch_scale = randf_range(0.84, 1.12)
+	_thunder_player.volume_db = linear_to_db(maxf(0.0001, clampf(intensity, 0.35, 1.0) * 0.55 * sfx_vol))
+	_thunder_player.play()
+
+
+func _gen_thunder_wav() -> AudioStreamWAV:
+	# Deep cinematic storm thunder crack + rolling alpine valley sub-bass rumble
+	var count := int(SAMPLE_RATE * 2.4)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var lp1 := 0.0
+	var lp2 := 0.0
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var w := randf_range(-1.0, 1.0)
+		lp1 = lerpf(lp1, w, 0.045)
+		lp2 = lerpf(lp2, lp1, 0.035)
+		var crack := w * exp(-t * 11.0) * 0.55
+		var rumble_env := smoothstep(0.0, 0.16, t) * exp(-t * 1.15) * (0.72 + 0.28 * sin(TAU * 2.7 * t))
+		var sub := sin(TAU * lerpf(58.0, 32.0, minf(1.0, t * 0.5)) * t) * 0.45 + lp2 * 2.4
+		buf[i] = tanh((crack + sub * rumble_env) * 1.25) * 0.88
 	return _pack_pcm16_wav(buf, false)

@@ -10,6 +10,8 @@ signal resume_requested()
 signal reset_car_requested()
 signal toggle_police_requested()
 signal main_menu_requested()
+signal time_cycle_requested()
+signal weather_cycle_requested()
 
 var _root: Control
 var _start_panel: Control
@@ -323,15 +325,15 @@ func _build_settings_screen() -> void:
 
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.offset_left = -280
-	card.offset_right = 280
-	card.offset_top = -285
-	card.offset_bottom = 285
+	card.offset_left = -295
+	card.offset_right = 295
+	card.offset_top = -345
+	card.offset_bottom = 345
 	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_VIOLET, UITheme.COL_BG_SOLID, 16, 2))
 	_settings_panel.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 7)
 	card.add_child(vb)
 
 	vb.add_child(UITheme.make_label("EINSTELLUNGEN", 24, UITheme.COL_CYAN, HORIZONTAL_ALIGNMENT_CENTER))
@@ -346,7 +348,27 @@ func _build_settings_screen() -> void:
 	_add_toggle_setting(vb, "Nasse Strassen-Reflexionen (SSR)", "ssr_enabled")
 	_add_toggle_setting(vb, "Dynamische Schatten", "shadows_enabled")
 	_add_toggle_setting(vb, "Regen-Partikel", "rain_enabled")
+	_add_toggle_setting(vb, "Dynamischer Tag/Nacht-Zyklus", "dynamic_time_cycle")
+	_add_toggle_setting(vb, "Automatischer Wetterwechsel", "dynamic_weather_cycle")
 	_add_toggle_setting(vb, "Steuerungshinweise im HUD", "show_controls_hint")
+
+	# Quick Time-of-Day & Weather Switchers right in Settings!
+	var tw_row := HBoxContainer.new()
+	tw_row.add_theme_constant_override("separation", 10)
+	vb.add_child(tw_row)
+	var t_btn := Button.new()
+	t_btn.text = "TAGESZEIT WECHSELN [T]"
+	t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(t_btn, Color(1.0, 0.72, 0.32), 13)
+	t_btn.pressed.connect(func(): time_cycle_requested.emit())
+	tw_row.add_child(t_btn)
+
+	var w_btn := Button.new()
+	w_btn.text = "WETTER WECHSELN [U]"
+	w_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(w_btn, UITheme.COL_CYAN, 13)
+	w_btn.pressed.connect(func(): weather_cycle_requested.emit())
+	tw_row.add_child(w_btn)
 
 	# Scalable Apple Silicon Graphics Quality Preset (HOCH / MITTEL / NIEDRIG)
 	var q_row := HBoxContainer.new()

@@ -9,6 +9,10 @@ var player_character: PlayerCharacter
 var city_builder: CityBuilder
 var race_manager: RaceManager
 var police_manager: PoliceManager
+var traffic_manager: TrafficManager
+var delivery_manager: DeliveryManager
+var env_controller: EnvironmentController
+var parked_world_nodes: Dictionary = {}
 var on_foot_mode: bool = false
 
 var root_ctrl: Control
@@ -38,6 +42,7 @@ var _controls_panel: PanelContainer
 var _controls_label: Label
 var _minimap_ctrl: _MinimapCanvas
 var _fps_label: Label
+var _clock_weather_label: Label
 var _handbrake_label: Label
 var _health_bar: ProgressBar
 var _health_label: Label
@@ -103,9 +108,9 @@ func set_on_foot_mode(active: bool) -> void:
 	on_foot_mode = active
 	if _controls_label:
 		if active:
-			_controls_label.text = "ZU FUSS: W/A/S/D Laufen | SHIFT Sprint | SPACE Springen | Maus ziehen = Umsehen | F Einsteigen | L Licht | E Werkstatt"
+			_controls_label.text = "ZU FUSS: W/A/S/D | SHIFT Sprint | Maus Umsehen | C Ego-Sicht | F Einsteigen | T Zeit | U Wetter"
 		else:
-			_controls_label.text = "W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | SHIFT Nitro | L Licht | F Aussteigen | C Kamera | V Inspect | G Garage"
+			_controls_label.text = "W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | L Licht | F Aussteigen | C Kamera | T Zeit | U Wetter | G Garage"
 
 
 func set_action_prompt(text: String, accent: Color = UITheme.COL_GREEN) -> void:
@@ -346,7 +351,7 @@ func _build_bottom_left_controls() -> void:
 	_controls_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.35, 0.42, 0.65, 0.45), Color(0.03, 0.035, 0.07, 0.72), 8, 1))
 	root_ctrl.add_child(_controls_panel)
 	_controls_label = UITheme.make_label(
-		"W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | SHIFT Nitro | L Licht | F Aussteigen | C Kamera | V Inspect | G Garage",
+		"W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | L Licht | F Aussteigen | C Kamera | T Zeit | U Wetter | G Garage",
 		12,
 		UITheme.COL_MUTED
 	)
@@ -365,14 +370,26 @@ func _build_bottom_left_controls() -> void:
 
 
 func _build_top_right_fps() -> void:
+	var hb := HBoxContainer.new()
+	hb.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hb.offset_left = -450
+	hb.offset_right = -20
+	hb.offset_top = 18
+	hb.offset_bottom = 52
+	hb.alignment = BoxContainer.ALIGNMENT_END
+	hb.add_theme_constant_override("separation", 8)
+	root_ctrl.add_child(hb)
+
+	var env_p := PanelContainer.new()
+	env_p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.95, 0.72, 0.36, 0.85), Color(0.03, 0.035, 0.07, 0.76), 8, 1))
+	hb.add_child(env_p)
+	_clock_weather_label = UITheme.make_label("18:33 · GOLDENE STUNDE · BEWOELKT  [T/U]", 12, Color(1.0, 0.86, 0.56), HORIZONTAL_ALIGNMENT_CENTER)
+	env_p.add_child(_clock_weather_label)
+
 	var p := PanelContainer.new()
-	p.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	p.offset_left = -112
-	p.offset_right = -20
-	p.offset_top = 18
-	p.offset_bottom = 52
+	p.custom_minimum_size = Vector2(88, 0)
 	p.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_CYAN, Color(0.03, 0.035, 0.07, 0.72), 8, 1))
-	root_ctrl.add_child(p)
+	hb.add_child(p)
 	_fps_label = UITheme.make_label("60 FPS", 13, UITheme.COL_GREEN, HORIZONTAL_ALIGNMENT_CENTER)
 	p.add_child(_fps_label)
 
@@ -397,6 +414,16 @@ func _process(delta: float) -> void:
 		var fps := Engine.get_frames_per_second()
 		_fps_label.text = "%d FPS" % fps
 		_fps_label.add_theme_color_override("font_color", UITheme.COL_GREEN if fps >= 50 else (UITheme.COL_CYAN if fps >= 30 else UITheme.COL_PINK))
+
+	if _clock_weather_label and env_controller:
+		_clock_weather_label.text = "%s · %s · %s  [T/U]" % [
+			env_controller.get_formatted_clock(),
+			env_controller.get_period_label().to_upper(),
+			env_controller.get_weather_label().to_upper(),
+		]
+		var nf := env_controller.night_factor
+		var c_col := Color(0.68, 0.90, 1.0) if nf < 0.15 else (Color(1.0, 0.78, 0.42) if nf < 0.75 else Color(0.76, 0.78, 1.0))
+		_clock_weather_label.add_theme_color_override("font_color", c_col)
 
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
@@ -460,8 +487,12 @@ func _process(delta: float) -> void:
 		else:
 			_drift_panel.visible = false
 
-	# Update Race Status Panel
-	if race_manager and race_manager.race_active:
+	# Update Race or Active Delivery Status Panel
+	if delivery_manager and delivery_manager.delivery_active and not (race_manager and race_manager.race_active):
+		_race_panel.visible = true
+		_race_pos_label.text = "LIEFERUNG: %s" % delivery_manager.target_name.to_upper()
+		_race_info_label.text = "ZEIT: %.1fs  |  BELOHNUNG: $%d+" % [maxf(0.0, delivery_manager.time_remaining), delivery_manager.base_cash]
+	elif race_manager and race_manager.race_active:
 		_race_panel.visible = true
 		var rdata := race_manager.current_race
 		var rtype := str(rdata.get("type", ""))
@@ -521,6 +552,9 @@ func _process(delta: float) -> void:
 		_minimap_ctrl.city_builder = city_builder
 		_minimap_ctrl.race_manager = race_manager
 		_minimap_ctrl.police_manager = police_manager
+		_minimap_ctrl.traffic_manager = traffic_manager
+		_minimap_ctrl.delivery_manager = delivery_manager
+		_minimap_ctrl.parked_world_nodes = parked_world_nodes
 		_minimap_ctrl.queue_redraw()
 
 
@@ -543,6 +577,9 @@ class _MinimapCanvas extends Control:
 	var city_builder: CityBuilder
 	var race_manager: RaceManager
 	var police_manager: PoliceManager
+	var traffic_manager: TrafficManager
+	var delivery_manager: DeliveryManager
+	var parked_world_nodes: Dictionary = {}
 
 	func _draw() -> void:
 		var c := size * 0.5
@@ -579,6 +616,49 @@ class _MinimapCanvas extends Control:
 					draw_line(wp - Vector2(3.5, 0), wp + Vector2(3.5, 0), Color(0.15, 1.0, 0.62), 2.2)
 					draw_line(wp - Vector2(0, 3.5), wp + Vector2(0, 3.5), Color(0.15, 1.0, 0.62), 2.2)
 
+			# Seoul Lotus Asian Restaurant marker (warm gold/crimson square)
+			if city_builder.asian_restaurant:
+				var rp3 := city_builder.asian_restaurant.global_position
+				var rp2 := (Vector2(rp3.x, rp3.z) - p_pos) * scale_m + c
+				rp2 = rp2.clamp(Vector2(8, 8), size - Vector2(8, 8))
+				draw_rect(Rect2(rp2 - Vector2(4, 4), Vector2(8, 8)), Color(1.0, 0.78, 0.24))
+
+			# Player Home ("Dein Zuhause") icon — charming coral-amber little house with pitched roof!
+			if city_builder.player_home:
+				var hp3 := city_builder.player_home.global_position
+				var hp2 := (Vector2(hp3.x, hp3.z) - p_pos) * scale_m + c
+				hp2 = hp2.clamp(Vector2(9, 9), size - Vector2(9, 9))
+				draw_rect(Rect2(hp2 + Vector2(-4.5, -1.0), Vector2(9.0, 6.0)), Color(1.0, 0.92, 0.72))
+				var roof_tri := PackedVector2Array([
+					hp2 + Vector2(0.0, -6.5),
+					hp2 + Vector2(6.0, -1.0),
+					hp2 + Vector2(-6.0, -1.0),
+				])
+				draw_colored_polygon(roof_tri, Color(0.95, 0.36, 0.26))
+
+		# Active Delivery Drop-Off Beacon (bright gold pulsing ring)
+		if delivery_manager and delivery_manager.delivery_active:
+			var dp3 := delivery_manager.target_pos
+			var dp2 := (Vector2(dp3.x, dp3.z) - p_pos) * scale_m + c
+			dp2 = dp2.clamp(Vector2(8, 8), size - Vector2(8, 8))
+			draw_circle(dp2, 6.2, Color(1.0, 0.80, 0.22))
+			draw_circle(dp2, 3.0, Color.WHITE)
+
+		# Persistent parked world vehicles (e.g. your parked E-Scooter or Peugeot!) — bright mint diamond!
+		for cid in parked_world_nodes.keys():
+			var pn: Node3D = parked_world_nodes[cid]
+			if is_instance_valid(pn):
+				var pp2 := (Vector2(pn.global_position.x, pn.global_position.z) - p_pos) * scale_m + c
+				pp2 = pp2.clamp(Vector2(7, 7), size - Vector2(7, 7))
+				var dcol := Color(0.35, 1.0, 0.82) if str(cid) == "e_scooter" else UITheme.COL_CYAN
+				var dm := PackedVector2Array([
+					pp2 + Vector2(0, -5.0),
+					pp2 + Vector2(5.0, 0),
+					pp2 + Vector2(0, 5.0),
+					pp2 + Vector2(-5.0, 0),
+				])
+				draw_colored_polygon(dm, dcol)
+
 		# Parked car icon when player is walking on foot
 		if on_foot_mode:
 			var cp_car := (Vector2(player_car.global_position.x, player_car.global_position.z) - p_pos) * scale_m + c
@@ -597,6 +677,13 @@ class _MinimapCanvas extends Control:
 				var ap := (Vector2(ai_p.x, ai_p.z) - p_pos) * scale_m + c
 				if Rect2(Vector2.ZERO, size).has_point(ap):
 					draw_circle(ap, 4.2, UITheme.COL_PINK)
+
+		# Ambient NPC Traffic Cars (subtle warm-cream dots)
+		if traffic_manager:
+			for tp in traffic_manager.get_traffic_positions():
+				var tp2 := (Vector2(tp.x, tp.z) - p_pos) * scale_m + c
+				if Rect2(Vector2.ZERO, size).has_point(tp2):
+					draw_circle(tp2, 2.5, Color(0.95, 0.88, 0.72, 0.85))
 
 		# Police Units (flashing red/blue dots)
 		if police_manager and police_manager.pursuit_active:

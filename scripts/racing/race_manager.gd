@@ -151,35 +151,37 @@ func _build_world_start_beacons() -> void:
 
 		var ring := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
-		cyl.top_radius = 5.5
-		cyl.bottom_radius = 5.5
-		cyl.height = 0.18
+		cyl.top_radius = 4.2
+		cyl.bottom_radius = 4.2
+		cyl.height = 0.08
 		ring.mesh = cyl
 		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = Color(col.r, col.g, col.b, 0.32)
+		rmat.albedo_color = Color(col.r, col.g, col.b, 0.24)
 		rmat.emission_enabled = true
 		rmat.emission = col
-		rmat.emission_energy_multiplier = 3.2
+		rmat.emission_energy_multiplier = 2.0
 		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ring.material_override = rmat
-		ring.position = Vector3(0.0, 0.12, 0.0)
+		ring.position = Vector3(0.0, 0.08, 0.0)
 		holder.add_child(ring)
 
 		var pillar := MeshInstance3D.new()
 		var pm := CylinderMesh.new()
-		pm.top_radius = 0.55
-		pm.bottom_radius = 0.55
-		pm.height = 28.0
+		pm.top_radius = 0.14
+		pm.bottom_radius = 0.32
+		pm.height = 5.2
+		pm.cap_top = false
+		pm.cap_bottom = false
 		pillar.mesh = pm
 		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(col.r, col.g, col.b, 0.18)
+		pmat.albedo_color = Color(col.r, col.g, col.b, 0.16)
 		pmat.emission_enabled = true
 		pmat.emission = col
-		pmat.emission_energy_multiplier = 2.6
+		pmat.emission_energy_multiplier = 1.6
 		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		pillar.material_override = pmat
-		pillar.position = Vector3(0.0, 14.0, 0.0)
+		pillar.position = Vector3(0.0, 2.6, 0.0)
 		holder.add_child(pillar)
 
 		_world_beacons.append({"race": r, "pos": pos, "node": holder})

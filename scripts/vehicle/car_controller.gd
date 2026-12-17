@@ -18,6 +18,10 @@ var brake_decel_base: float = 34.0     # m/s^2
 var grip_multiplier: float = 1.0
 var drift_multiplier: float = 1.0
 var nitro_accel_bonus: float = 17.5    # m/s^2 boost surge
+var nitro_speed_bonus_kmh: float = 52.0
+var has_nitro: bool = true
+var _is_economy_car: bool = false
+var _gear_max_speeds: Array[float] = [68.0, 114.0, 162.0, 212.0, 264.0, 316.0, 390.0]
 var ride_height_offset: float = -0.02
 var wheel_radius: float = 0.35
 
@@ -138,13 +142,29 @@ func apply_game_state_config() -> void:
 	var base_top: float = float(cat.get("base_top_speed", 340.0))
 	var base_grip: float = float(cat.get("base_grip", 1.0))
 	var base_drift: float = float(cat.get("base_drift", 1.0))
+	var cid: String = GameState.selected_car_id
+
+	has_nitro = bool(cat.get("has_nitro", true))
+	_is_economy_car = (cid == "peugeot_106_rallye" or cid == "e_scooter")
 
 	accel_rate_base = 22.0 * base_power * (1.0 + (eng_lvl - 1) * 0.14 + (turbo_lvl - 1) * 0.08)
-	max_speed_kmh = base_top + (eng_lvl - 1) * 18.0 + (turbo_lvl - 1) * 14.0
-	brake_decel_base = 34.0 * (1.0 + (brake_lvl - 1) * 0.16)
+	var spd_step_eng := 8.0 if _is_economy_car else 18.0
+	var spd_step_turbo := 6.0 if _is_economy_car else 14.0
+	max_speed_kmh = base_top + (eng_lvl - 1) * spd_step_eng + (turbo_lvl - 1) * spd_step_turbo
+	var base_brake := 16.0 if cid == "e_scooter" else (20.5 if cid == "peugeot_106_rallye" else 34.0)
+	brake_decel_base = base_brake * (1.0 + (brake_lvl - 1) * 0.16)
 	grip_multiplier = base_grip * (1.0 + (tire_lvl - 1) * 0.10)
 	drift_multiplier = base_drift
-	nitro_accel_bonus = 18.0 * (1.0 + (turbo_lvl - 1) * 0.14)
+	nitro_accel_bonus = (18.0 * (1.0 + (turbo_lvl - 1) * 0.14)) if has_nitro else 0.0
+	nitro_speed_bonus_kmh = 52.0 if has_nitro else 0.0
+
+	if cid == "e_scooter":
+		_gear_max_speeds = [52.0]
+	elif cid == "peugeot_106_rallye":
+		# Classic 5-speed econobox gearing (shifts through 1->2->3->4->5 up to 116 km/h!)
+		_gear_max_speeds = [28.0, 52.0, 76.0, 98.0, 128.0]
+	else:
+		_gear_max_speeds = GEAR_MAX_SPEEDS.duplicate()
 
 	var rh_key: String = str(cfg.get("ride_height", "slammed"))
 	match rh_key:
@@ -412,8 +432,8 @@ func _physics_process(delta: float) -> void:
 	var speed_ratio := clampf(speed_kmh / 260.0, 0.0, 1.0)
 	current_steer_angle = _smooth_steer_input * lerpf(0.46, 0.16, pow(speed_ratio, 0.7))
 
-	# Nitro logic
-	nitro_active = want_nitro and nitro_amount > 1.5 and controls_enabled and raw_accel > 0.1
+	# Nitro logic (disabled on starter E-Scooter & stock 60 PS Peugeot 106 Kruecke!)
+	nitro_active = has_nitro and want_nitro and nitro_amount > 1.5 and controls_enabled and raw_accel > 0.1
 	if nitro_active:
 		nitro_amount = maxf(0.0, nitro_amount - dt * 25.0)
 	else:
@@ -455,7 +475,7 @@ func _physics_process(delta: float) -> void:
 
 		# Longitudinal acceleration, braking, reverse & aerodynamic drag
 		var dmg_power_mult := lerpf(0.76, 1.0, clampf(car_health / 35.0, 0.0, 1.0)) if car_health < 35.0 else 1.0
-		var max_spd_ms := ((max_speed_kmh * lerpf(0.84, 1.0, clampf(car_health / 35.0, 0.0, 1.0))) + (52.0 if nitro_active else 0.0)) / 3.6
+		var max_spd_ms := ((max_speed_kmh * lerpf(0.84, 1.0, clampf(car_health / 35.0, 0.0, 1.0))) + (nitro_speed_bonus_kmh if nitro_active else 0.0)) / 3.6
 		var torque_curve := clampf(0.82 + 0.28 * sin(clampf((rpm - 1200.0) / 7200.0, 0.0, 1.0) * PI), 0.78, 1.12)
 
 		var new_fwd := forward_speed
@@ -464,8 +484,12 @@ func _physics_process(delta: float) -> void:
 				new_fwd = move_toward(new_fwd, 0.0, brake_decel_base * raw_accel * dt)
 				is_braking = true
 			elif new_fwd < max_spd_ms:
-				var top_taper := clampf(1.0 - pow(maxf(0.0, new_fwd) / max_spd_ms, 2.6), 0.10, 1.0)
+				var taper_exp := 1.25 if _is_economy_car else 2.6
+				var top_taper := clampf(1.0 - pow(maxf(0.0, new_fwd) / max_spd_ms, taper_exp), 0.08, 1.0)
 				new_fwd += accel_rate_base * dmg_power_mult * raw_accel * torque_curve * top_taper * dt
+				if _is_economy_car and car_fwd.y > 0.03:
+					# Economy 60 PS motor genuinely feels uphill slopes!
+					new_fwd = maxf(0.0, new_fwd - car_fwd.y * 5.2 * dt)
 		elif raw_brake > 0.05:
 			if new_fwd > 1.5:
 				new_fwd = move_toward(new_fwd, 0.0, brake_decel_base * raw_brake * dt)
@@ -567,16 +591,16 @@ func _update_gearbox_and_rpm(dt: float) -> void:
 
 	var abs_kmh := maxf(0.0, forward_speed * 3.6)
 	var target_gear := 1
-	for g in range(GEAR_MAX_SPEEDS.size()):
-		if abs_kmh > GEAR_MAX_SPEEDS[g] * 0.92 and g < GEAR_MAX_SPEEDS.size() - 1:
+	for g in range(_gear_max_speeds.size()):
+		if abs_kmh > _gear_max_speeds[g] * 0.92 and g < _gear_max_speeds.size() - 1:
 			target_gear = g + 2
 	current_gear = target_gear
 	if current_gear != _last_gear:
 		_last_gear = current_gear
 		gear_shifted.emit(current_gear)
 
-	var gear_min := 0.0 if current_gear == 1 else GEAR_MAX_SPEEDS[current_gear - 2] * 0.72
-	var gear_max := GEAR_MAX_SPEEDS[current_gear - 1]
+	var gear_min := 0.0 if current_gear == 1 else _gear_max_speeds[current_gear - 2] * 0.72
+	var gear_max := _gear_max_speeds[mini(current_gear - 1, _gear_max_speeds.size() - 1)]
 	var ratio := clampf((abs_kmh - gear_min) / maxf(10.0, gear_max - gear_min), 0.0, 1.0)
 	var base_rpm := lerpf(1600.0 if current_gear > 1 else 1050.0, 8450.0, ratio)
 	if throttle_input > 0.1 and abs_kmh < 10.0:

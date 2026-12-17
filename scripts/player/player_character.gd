@@ -40,11 +40,18 @@ func _ready() -> void:
 func set_active(active: bool) -> void:
 	controls_enabled = active
 	visible = active
+	if _visual_root:
+		_visual_root.visible = true
 	if _collider:
 		_collider.disabled = not active
 	set_physics_process(active)
 	if not active:
 		velocity = Vector3.ZERO
+
+
+func set_first_person_hidden(hidden: bool) -> void:
+	if _visual_root:
+		_visual_root.visible = not hidden
 
 
 func spawn_beside_car(car: Node3D) -> void:

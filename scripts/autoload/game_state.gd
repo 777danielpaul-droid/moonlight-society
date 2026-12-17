@@ -16,8 +16,16 @@ var best_drift_score: int = 0
 var races_won: int = 0
 var pursuits_escaped: int = 0
 
-var selected_car_id: String = "ferrari_f8_lbwk"
-var unlocked_cars: Array[String] = ["ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "gtr_r35_midnight"]
+var selected_car_id: String = "e_scooter"
+var unlocked_cars: Array[String] = ["e_scooter", "ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "gtr_r35_midnight"]
+
+# Story / Career Progression (E-Scooter -> Asian Restaurant Job -> Peugeot 106 -> Deliveries!)
+var restaurant_job_accepted: bool = false
+var peugeot_unlocked: bool = false
+var deliveries_completed: int = 0
+
+# Persistent parked world vehicles: car_id -> {"pos": [x, y, z], "yaw": float}
+var parked_vehicles: Dictionary = {}
 
 # Visual & performance tuning stored per car
 var car_configs: Dictionary = {}
@@ -38,10 +46,48 @@ var settings: Dictionary = {
 	"graphics_quality": "high",
 	"show_controls_hint": true,
 	"camera_fov_boost": 1.0,
+	"dynamic_time_cycle": true,
+	"dynamic_weather_cycle": true,
+	"weather_preset": "partly_cloudy",
+	"time_of_day": 18.55,
 }
 
 # Car catalog with base stats
 const CAR_CATALOG: Dictionary = {
+	"e_scooter": {
+		"name": "Xiaomi E-Scooter 4 Pro",
+		"subtitle": "Elektrischer City-Roller | Dein erstes Fahrzeug",
+		"price": 0,
+		"base_power": 0.22,
+		"base_top_speed": 38.0,
+		"base_grip": 1.20,
+		"base_drift": 0.40,
+		"has_nitro": false,
+		"default_paint": "stealth_black",
+		"default_rim_color": "crimson",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
+		"default_underglow": "off",
+		"default_rim_style": "deep_dish_5",
+		"default_ride_height": "street",
+	},
+	"peugeot_106_rallye": {
+		"name": "Peugeot 106",
+		"subtitle": "1.1L 60 PS Liefer-Kruecke (Seoul Lotus)",
+		"price": 0,
+		"base_power": 0.21,
+		"base_top_speed": 116.0,
+		"base_grip": 0.88,
+		"base_drift": 0.72,
+		"has_nitro": false,
+		"default_paint": "arctic_pearl",
+		"default_rim_color": "chrome_white",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
+		"default_underglow": "off",
+		"default_rim_style": "deep_dish_5",
+		"default_ride_height": "street",
+	},
 	"ferrari_f8_lbwk": {
 		"name": "Ferrari F8 Tributo LBWK",
 		"subtitle": "Liberty Walk Widebody V8 Twin-Turbo",
@@ -188,6 +234,8 @@ func _setup_input_actions() -> void:
 		"inspect_mode": [KEY_V],
 		"toggle_headlights": [KEY_L],
 		"exit_enter_car": [KEY_F],
+		"cycle_time": [KEY_T],
+		"cycle_weather": [KEY_U],
 	}
 	for action_name in bindings.keys():
 		if not InputMap.has_action(action_name):
@@ -217,10 +265,16 @@ func _init_default_car_configs() -> void:
 		}
 
 
-func get_current_car_config() -> Dictionary:
-	if not car_configs.has(selected_car_id):
+func get_car_config(car_id: String) -> Dictionary:
+	if not car_configs.has(car_id):
 		_init_default_car_configs()
-	return car_configs[selected_car_id]
+	if car_configs.has(car_id):
+		return car_configs[car_id]
+	return car_configs["ferrari_f8_lbwk"]
+
+
+func get_current_car_config() -> Dictionary:
+	return get_car_config(selected_car_id)
 
 
 func get_current_car_catalog() -> Dictionary:
@@ -278,6 +332,14 @@ func add_reward(cash: int, gained_xp: int) -> void:
 	save_game()
 
 
+func accept_restaurant_job() -> void:
+	restaurant_job_accepted = true
+	peugeot_unlocked = true
+	if not unlocked_cars.has("peugeot_106_rallye"):
+		unlocked_cars.append("peugeot_106_rallye")
+	save_game()
+
+
 func update_setting(key: String, value: Variant) -> void:
 	settings[key] = value
 	save_game()
@@ -287,13 +349,19 @@ func update_setting(key: String, value: Variant) -> void:
 func save_game() -> void:
 	var data := {
 		"perf_v4": true,
+		"story_v1": true,
 		"money": money,
 		"xp": xp,
 		"rep_level": rep_level,
 		"best_drift_score": best_drift_score,
 		"races_won": races_won,
 		"pursuits_escaped": pursuits_escaped,
+		"restaurant_job_accepted": restaurant_job_accepted,
+		"peugeot_unlocked": peugeot_unlocked,
+		"deliveries_completed": deliveries_completed,
+		"parked_vehicles": parked_vehicles,
 		"selected_car_id": selected_car_id,
+		"unlocked_cars": unlocked_cars,
 		"car_configs": car_configs,
 		"race_records": race_records,
 		"settings": settings,
@@ -319,13 +387,29 @@ func load_game() -> void:
 	best_drift_score = int(data.get("best_drift_score", 0))
 	races_won = int(data.get("races_won", 0))
 	pursuits_escaped = int(data.get("pursuits_escaped", 0))
-	if data.has("selected_car_id") and CAR_CATALOG.has(data["selected_car_id"]):
+	restaurant_job_accepted = bool(data.get("restaurant_job_accepted", false))
+	peugeot_unlocked = bool(data.get("peugeot_unlocked", false))
+	deliveries_completed = int(data.get("deliveries_completed", 0))
+	if data.has("parked_vehicles") and typeof(data["parked_vehicles"]) == TYPE_DICTIONARY:
+		parked_vehicles = data["parked_vehicles"]
+	if peugeot_unlocked and not unlocked_cars.has("peugeot_106_rallye"):
+		unlocked_cars.append("peugeot_106_rallye")
+	if bool(data.get("story_v1", false)) and data.has("selected_car_id") and CAR_CATALOG.has(data["selected_car_id"]):
 		selected_car_id = data["selected_car_id"]
+	else:
+		# Start fresh story progression on the E-Scooter!
+		selected_car_id = "e_scooter"
 	if data.has("car_configs") and typeof(data["car_configs"]) == TYPE_DICTIONARY:
 		for cid in data["car_configs"].keys():
 			if car_configs.has(cid) and typeof(data["car_configs"][cid]) == TYPE_DICTIONARY:
 				for k in data["car_configs"][cid].keys():
 					car_configs[cid][k] = data["car_configs"][cid][k]
+	# Migrate any legacy invalid paint/underglow keys ("pearl_white" -> "arctic_pearl", "none" -> "off")
+	for cid in car_configs.keys():
+		if str(car_configs[cid].get("paint", "")) == "pearl_white":
+			car_configs[cid]["paint"] = "arctic_pearl"
+		if str(car_configs[cid].get("underglow", "")) == "none":
+			car_configs[cid]["underglow"] = "off"
 	if data.has("race_records") and typeof(data["race_records"]) == TYPE_DICTIONARY:
 		race_records = data["race_records"]
 	if data.has("settings") and typeof(data["settings"]) == TYPE_DICTIONARY:

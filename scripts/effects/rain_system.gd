@@ -1,10 +1,14 @@
 class_name RainSystem
 extends Node3D
-## Atmospheric GPU-accelerated night rain that follows the active camera/car.
+## Dynamic weather-coupled GPU rain system for Midnight Society.
+## Scales seamlessly from dry clear skies (0%) to gentle rain & slanted windy storm downpours!
 
 var follow_target: Node3D
+var is_indoors: bool = false
 var _particles: GPUParticles3D
 var _process_mat: ParticleProcessMaterial
+var _weather_rain: float = 0.0
+var _is_storm: bool = false
 
 
 func _ready() -> void:
@@ -15,10 +19,11 @@ func _ready() -> void:
 
 func _build_rain() -> void:
 	_particles = GPUParticles3D.new()
-	_particles.name = "NightRainParticles"
-	_particles.amount = 380
-	_particles.lifetime = 0.95
-	_particles.preprocess = 0.6
+	_particles.name = "DynamicRainParticles"
+	_particles.amount = 460
+	_particles.lifetime = 0.92
+	_particles.preprocess = 0.5
+	_particles.emitting = false
 	_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_particles.visibility_aabb = AABB(Vector3(-35, -18, -35), Vector3(70, 38, 70))
 
@@ -32,14 +37,13 @@ func _build_rain() -> void:
 	_process_mat.gravity = Vector3(0.0, -14.0, 0.0)
 	_particles.process_material = _process_mat
 
-	# Thin gleaming rain streaks that catch neon lights
 	var streak := QuadMesh.new()
-	streak.size = Vector2(0.025, 0.85)
+	streak.size = Vector2(0.025, 0.88)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.62, 0.82, 1.0, 0.34)
+	mat.albedo_color = Color(0.68, 0.84, 1.0, 0.36)
 	mat.emission_enabled = true
-	mat.emission = Color(0.35, 0.62, 0.95)
-	mat.emission_energy_multiplier = 0.75
+	mat.emission = Color(0.42, 0.66, 0.95)
+	mat.emission_energy_multiplier = 0.68
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -49,21 +53,38 @@ func _build_rain() -> void:
 	add_child(_particles)
 
 
+func set_weather_rain(intensity: float, is_storm: bool) -> void:
+	_weather_rain = clampf(intensity, 0.0, 1.0)
+	_is_storm = is_storm
+	if _process_mat:
+		if _is_storm:
+			_process_mat.direction = Vector3(-0.32, -1.0, 0.20)
+			_process_mat.initial_velocity_min = 34.0
+			_process_mat.initial_velocity_max = 44.0
+		else:
+			_process_mat.direction = Vector3(-0.10, -1.0, 0.06)
+			_process_mat.initial_velocity_min = 25.0
+			_process_mat.initial_velocity_max = 33.0
+	apply_settings()
+
+
 func apply_settings() -> void:
 	if not _particles:
 		return
-	var enabled := bool(GameState.settings.get("rain_enabled", true))
-	var intensity := clampf(float(GameState.settings.get("rain_intensity", 0.85)), 0.1, 1.0)
-	_particles.emitting = enabled
-	_particles.amount_ratio = intensity
+	var pref_on := bool(GameState.settings.get("rain_enabled", true))
+	var pref_scale := clampf(float(GameState.settings.get("rain_intensity", 0.75)), 0.1, 1.0)
+	var effective := _weather_rain * pref_scale
+	var in_garage := (follow_target != null and follow_target.global_position.y < -10.0) or is_indoors
+	_particles.emitting = pref_on and effective > 0.03 and not in_garage
+	_particles.amount_ratio = clampf(effective, 0.05, 1.0)
 
 
 func _process(_delta: float) -> void:
 	if follow_target:
-		# Disable rain when inside underground garage showroom (y < -10)
-		var in_garage := follow_target.global_position.y < -10.0
+		var in_garage := (follow_target.global_position.y < -10.0) or is_indoors
 		if _particles:
-			var want := bool(GameState.settings.get("rain_enabled", true)) and not in_garage
+			var pref_on := bool(GameState.settings.get("rain_enabled", true))
+			var want := pref_on and (_weather_rain > 0.03) and not in_garage
 			if _particles.emitting != want:
 				_particles.emitting = want
 		global_position = follow_target.global_position + Vector3(0.0, 20.0, 0.0)

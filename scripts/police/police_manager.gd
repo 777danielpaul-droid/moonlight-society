@@ -98,8 +98,8 @@ func _ensure_unit_count() -> void:
 		var back := player_car.global_transform.basis.z
 		var right := player_car.global_transform.basis.x
 		var spawn_pos := player_car.global_position + back * (48.0 + float(idx) * 16.0) + right * (float(idx - 1) * 5.0)
-		spawn_pos.x = clampf(spawn_pos.x, -365.0, 365.0)
-		spawn_pos.z = clampf(spawn_pos.z, -365.0, 365.0)
+		spawn_pos.x = clampf(spawn_pos.x, -210.0, 210.0)
+		spawn_pos.z = clampf(spawn_pos.z, -200.0, 200.0)
 		spawn_pos.y = 0.65
 		cop.global_position = spawn_pos
 		cop.look_at(player_car.global_position, Vector3.UP)

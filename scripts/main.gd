@@ -25,14 +25,22 @@ var skidmark_manager: SkidmarkManager
 var car_audio: CarAudio
 var race_manager: RaceManager
 var police_manager: PoliceManager
+var traffic_manager: TrafficManager
+var delivery_manager: DeliveryManager
+var dialogue_ui: DialogueUI
+var sleep_ui: SleepUI
 var hud: DrivingHUD
 var garage_ui: GarageUI
 var menu_manager: MenuManager
 
-var _saved_road_pos: Vector3 = Vector3(0.0, 0.7, 24.0)
-var _saved_road_yaw: float = 0.0
+var _saved_road_pos: Vector3 = Vector3(10.8, 0.72, 102.0)
+var _saved_road_yaw: float = 0.24
 var _gas_station_cooldown: float = 0.0
 var _low_health_warn_cd: float = 0.0
+var _parked_world_nodes: Dictionary = {} # car_id -> Node3D
+var _parked_world_root: Node3D
+var _garage_start_car_id: String = ""
+var _was_inside_home: bool = false
 
 
 func _ready() -> void:
@@ -55,7 +63,7 @@ func _build_world_and_systems() -> void:
 	player_car = CarController.new()
 	player_car.name = "PlayerCar"
 	add_child(player_car)
-	player_car.reset_to_pose(city_builder.player_default_spawn, 0.0)
+	player_car.reset_to_pose(city_builder.player_default_spawn, 0.26)
 
 	chase_camera = ChaseCamera.new()
 	chase_camera.name = "ChaseCamera"
@@ -72,6 +80,10 @@ func _build_world_and_systems() -> void:
 	rain_system.name = "RainSystem"
 	rain_system.follow_target = player_car
 	add_child(rain_system)
+
+	env_controller.city_builder = city_builder
+	env_controller.rain_system = rain_system
+	env_controller.set_time_of_day(env_controller.time_of_day, true)
 
 	skidmark_manager = SkidmarkManager.new()
 	skidmark_manager.name = "SkidmarkManager"
@@ -96,6 +108,33 @@ func _build_world_and_systems() -> void:
 	police_manager.car_audio = car_audio
 	add_child(police_manager)
 
+	traffic_manager = TrafficManager.new()
+	traffic_manager.name = "TrafficManager"
+	traffic_manager.city_builder = city_builder
+	traffic_manager.player_car = player_car
+	traffic_manager.player_character = player_character
+	traffic_manager.car_audio = car_audio
+	add_child(traffic_manager)
+	traffic_manager.build_traffic()
+
+	delivery_manager = DeliveryManager.new()
+	delivery_manager.name = "DeliveryManager"
+	delivery_manager.player_car = player_car
+	add_child(delivery_manager)
+
+	_parked_world_root = Node3D.new()
+	_parked_world_root.name = "ParkedWorldVehicles"
+	add_child(_parked_world_root)
+	_restore_saved_parked_vehicles()
+
+	dialogue_ui = DialogueUI.new()
+	dialogue_ui.name = "DialogueUI"
+	add_child(dialogue_ui)
+
+	sleep_ui = SleepUI.new()
+	sleep_ui.name = "SleepUI"
+	add_child(sleep_ui)
+
 	hud = DrivingHUD.new()
 	hud.name = "DrivingHUD"
 	hud.player_car = player_car
@@ -103,6 +142,10 @@ func _build_world_and_systems() -> void:
 	hud.city_builder = city_builder
 	hud.race_manager = race_manager
 	hud.police_manager = police_manager
+	hud.traffic_manager = traffic_manager
+	hud.delivery_manager = delivery_manager
+	hud.env_controller = env_controller
+	hud.parked_world_nodes = _parked_world_nodes
 	add_child(hud)
 
 	garage_ui = GarageUI.new()
@@ -156,7 +199,76 @@ func _connect_signals() -> void:
 	)
 	police_manager.player_busted.connect(func(fine: int):
 		hud.show_toast("VERHAFTET! Geldstrafe: -$%s" % DrivingHUD._format_int(fine), 4.0, UITheme.COL_PINK)
-		player_car.reset_to_pose(city_builder.player_default_spawn, 0.0)
+		player_car.reset_to_pose(city_builder.player_default_spawn, 0.26)
+	)
+
+	# Delivery & Restaurant Dialogue signals
+	dialogue_ui.job_accepted.connect(func():
+		GameState.accept_restaurant_job()
+		car_audio.play_ui_tone(980.0, 0.22)
+		hud.show_toast("SCHLUESSEL ERHALTEN! Peugeot 106 steht draussen bereit [F]!", 4.5, UITheme.COL_GREEN)
+		delivery_manager.start_next_delivery()
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	)
+	dialogue_ui.delivery_requested.connect(func():
+		delivery_manager.start_next_delivery()
+		car_audio.play_ui_tone(880.0, 0.16)
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	)
+	dialogue_ui.dialogue_closed.connect(func():
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	)
+
+	# Home Sleep & Time-Skip signals
+	sleep_ui.sleep_midpoint_reached.connect(_on_home_sleep_midpoint)
+	sleep_ui.sleep_finished.connect(func(hours: int):
+		car_audio.play_ui_tone(880.0, 0.22)
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		var unit := "Stunde" if hours == 1 else "Stunden"
+		hud.show_toast("Ausgeruht! %d %s vergangen — Es ist jetzt %s (%s · %s)" % [
+			hours, unit,
+			env_controller.get_formatted_clock(),
+			env_controller.get_period_label(),
+			env_controller.get_weather_label(),
+		], 4.5, Color(1.0, 0.86, 0.48))
+	)
+	sleep_ui.sleep_cancelled.connect(func():
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	)
+	delivery_manager.delivery_started.connect(func(tname: String, tlim: float):
+		hud.show_toast("LIEFERAUFTRAG: %s (%.0fs) — Folge dem goldenen Marker!" % [tname, tlim], 4.2, Color(1.0, 0.82, 0.28))
+	)
+	delivery_manager.delivery_completed.connect(func(tname: String, cash: int, gained_xp: int):
+		car_audio.play_ui_tone(1040.0, 0.24)
+		hud.show_toast("GELIEFERT (%s)! +$%s  |  +%d XP" % [tname, DrivingHUD._format_int(cash), gained_xp], 4.2, UITheme.COL_GREEN)
+	)
+	delivery_manager.delivery_failed.connect(func(tname: String):
+		hud.show_toast("Lieferung (%s) abgelaufen — sprich mit Soo-Jin fuer eine neue Tour!" % tname, 3.6, UITheme.COL_PINK)
+	)
+
+	# Atmosphere / Storm Thunder signal
+	env_controller.thunder_triggered.connect(func(inten: float):
+		car_audio.play_thunder(inten)
+	)
+	menu_manager.time_cycle_requested.connect(func():
+		var tlbl := env_controller.cycle_time_preset()
+		car_audio.play_ui_tone(720.0, 0.08)
+		hud.show_toast("TAGESZEIT: %s" % tlbl, 2.2, Color(1.0, 0.78, 0.36))
+	)
+	menu_manager.weather_cycle_requested.connect(func():
+		var wlbl := env_controller.cycle_weather()
+		car_audio.play_ui_tone(640.0, 0.08)
+		hud.show_toast("WETTER: %s" % wlbl, 2.2, UITheme.COL_CYAN)
 	)
 
 	# Garage & Menu signals
@@ -200,7 +312,7 @@ func _enter_start_menu() -> void:
 	menu_manager.show_start_screen()
 
 	player_car.controls_enabled = false
-	player_car.reset_to_pose(city_builder.player_default_spawn, 0.0)
+	player_car.reset_to_pose(city_builder.player_default_spawn, 0.26)
 	chase_camera.set_orbit_mode(true, 5.8, 1.55, 0.24)
 
 
@@ -213,14 +325,161 @@ func _enter_driving() -> void:
 	hud.set_hud_visible(true)
 	hud.set_on_foot_mode(false)
 	police_manager.set_suspended(false)
+	if traffic_manager:
+		traffic_manager.set_suspended(false)
 
 	player_car.controls_enabled = not race_manager.in_countdown
 	chase_camera.set_orbit_mode(false)
+	_sync_parked_vehicles_visibility()
 	if get_viewport():
 		get_viewport().gui_release_focus()
 
 
+func _restore_saved_parked_vehicles() -> void:
+	for cid in GameState.parked_vehicles.keys():
+		if cid == GameState.selected_car_id:
+			continue
+		var entry: Variant = GameState.parked_vehicles[cid]
+		if typeof(entry) == TYPE_DICTIONARY and entry.has("pos"):
+			var p: Array = entry["pos"]
+			if p.size() >= 3:
+				var wp := Vector3(float(p[0]), float(p[1]), float(p[2]))
+				var yaw := float(entry.get("yaw", 0.0))
+				_spawn_parked_world_node(str(cid), wp, yaw)
+	_sync_parked_vehicles_visibility()
+
+
+func _sync_parked_vehicles_visibility() -> void:
+	# Ensure active car never also has a duplicate parked dummy, and hide starter restaurant Peugeot once claimed/parked!
+	if _parked_world_nodes.has(GameState.selected_car_id):
+		_remove_parked_vehicle(GameState.selected_car_id)
+	if city_builder and city_builder.asian_restaurant:
+		var peugeot_in_use := (GameState.selected_car_id == "peugeot_106_rallye") or _parked_world_nodes.has("peugeot_106_rallye")
+		city_builder.asian_restaurant.set_parked_peugeot_visible(not peugeot_in_use)
+
+
+func _sample_ground_y(world_pos: Vector3, fallback_y: float) -> float:
+	if not is_inside_tree() or not get_world_3d():
+		return fallback_y
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(world_pos.x, world_pos.y + 1.6, world_pos.z),
+		Vector3(world_pos.x, world_pos.y - 3.5, world_pos.z)
+	)
+	var excl: Array[RID] = []
+	if player_car:
+		excl.append(player_car.get_rid())
+	if player_character:
+		excl.append(player_character.get_rid())
+	q.exclude = excl
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		return float((hit["position"] as Vector3).y)
+	return fallback_y
+
+
+func _park_vehicle_in_world(car_id: String, car_world_pos: Vector3, yaw: float) -> void:
+	if car_id == "" or not GameState.CAR_CATALOG.has(car_id):
+		return
+	var ground_y := _sample_ground_y(car_world_pos, maxf(0.0, car_world_pos.y - 0.35))
+	var parked_pos := Vector3(car_world_pos.x, ground_y, car_world_pos.z)
+	_spawn_parked_world_node(car_id, parked_pos, yaw)
+	GameState.parked_vehicles[car_id] = {
+		"pos": [parked_pos.x, parked_pos.y, parked_pos.z],
+		"yaw": yaw,
+	}
+	GameState.save_game()
+
+
+func _spawn_parked_world_node(car_id: String, ground_pos: Vector3, yaw: float) -> void:
+	if _parked_world_nodes.has(car_id):
+		var old_n: Node3D = _parked_world_nodes[car_id]
+		if is_instance_valid(old_n):
+			old_n.queue_free()
+		_parked_world_nodes.erase(car_id)
+
+	var holder := Node3D.new()
+	holder.name = "Parked_" + car_id
+	holder.position = ground_pos
+	holder.rotation.y = yaw
+	_parked_world_root.add_child(holder)
+
+	var vb := CarVisualBuilder.new()
+	holder.add_child(vb)
+	vb.build_car(car_id, GameState.get_car_config(car_id), false)
+	vb.set_parked_mode(true)
+
+	# Light static collider so the player can walk around the parked scooter/car naturally
+	var sb := StaticBody3D.new()
+	var col := CollisionShape3D.new()
+	if car_id == "e_scooter":
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 0.34
+		cyl.height = 1.25
+		col.shape = cyl
+		col.position = Vector3(0.0, 0.62, 0.0)
+	elif car_id == "peugeot_106_rallye":
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(1.56, 1.24, 3.66)
+		col.shape = bx
+		col.position = Vector3(0.0, 0.64, 0.0)
+	else:
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(1.98, 1.18, 4.40)
+		col.shape = bx
+		col.position = Vector3(0.0, 0.60, 0.0)
+	sb.add_child(col)
+	holder.add_child(sb)
+
+	var cat: Dictionary = GameState.CAR_CATALOG.get(car_id, {})
+	var label_name: String = str(cat.get("name", car_id)).to_upper()
+	var tag := Label3D.new()
+	tag.text = "%s  [F]" % label_name
+	tag.font_size = 36
+	tag.pixel_size = 0.0046
+	tag.modulate = Color(0.45, 0.98, 0.85) if car_id == "e_scooter" else Color(0.38, 0.92, 1.0)
+	tag.outline_size = 6
+	tag.outline_modulate = Color(0.04, 0.06, 0.10)
+	tag.position = Vector3(0.0, 1.58 if car_id == "e_scooter" else 1.72, 0.0)
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.visibility_range_end = 22.0
+	holder.add_child(tag)
+
+	_parked_world_nodes[car_id] = holder
+
+
+func _remove_parked_vehicle(car_id: String) -> void:
+	if _parked_world_nodes.has(car_id):
+		var old_n: Node3D = _parked_world_nodes[car_id]
+		if is_instance_valid(old_n):
+			old_n.queue_free()
+		_parked_world_nodes.erase(car_id)
+	if GameState.parked_vehicles.has(car_id):
+		GameState.parked_vehicles.erase(car_id)
+		GameState.save_game()
+
+
+func _find_nearest_parked_world_vehicle(from_pos: Vector3, max_dist: float = 4.6) -> Dictionary:
+	var best := {}
+	var best_d := max_dist
+	for cid in _parked_world_nodes.keys():
+		var n: Node3D = _parked_world_nodes[cid]
+		if not is_instance_valid(n):
+			continue
+		var d := from_pos.distance_to(n.global_position)
+		if d < best_d:
+			best_d = d
+			best = {"car_id": str(cid), "node": n, "dist": d}
+	return best
+
+
 func _exit_on_foot_cleanup() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_was_inside_home = false
+	if sleep_ui and sleep_ui.is_open:
+		sleep_ui.close_menu()
+	if rain_system:
+		rain_system.is_indoors = false
 	if player_character:
 		player_character.set_active(false)
 	if chase_camera and chase_camera.on_foot_mode:
@@ -244,21 +503,82 @@ func _enter_on_foot() -> void:
 	player_car.angular_velocity = Vector3.ZERO
 	player_character.spawn_beside_car(player_car)
 	rain_system.follow_target = player_character
-	chase_camera.set_on_foot_mode(true, player_character, player_car.global_rotation.y + 0.55)
+	chase_camera.set_on_foot_mode(true, player_character, player_car.global_rotation.y)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	hud.set_inspect_banner(false)
 	hud.set_on_foot_mode(true)
 	car_audio.play_ui_tone(520.0, 0.09)
-	hud.show_toast("ZU FUSS: W/A/S/D Laufen | SHIFT Sprint | Maus ziehen = Umsehen | [F] Einsteigen", 3.8, UITheme.COL_CYAN)
+	hud.show_toast("ZU FUSS: Maus = Umsehen | [C] First-Person | W/A/S/D Laufen | [F] Einsteigen", 3.8, UITheme.COL_CYAN)
 
 
 func _try_reenter_car() -> void:
-	var dist := player_character.global_position.distance_to(player_car.global_position)
-	if dist <= 5.4:
+	var char_pos := player_character.global_position
+	var dist_active := char_pos.distance_to(player_car.global_position)
+
+	# 1. Check nearby restaurant starter Peugeot 106 (if still parked outside Seoul Lotus)
+	var dist_rest_peugeot := 999.0
+	var p_pos := Vector3.ZERO
+	if city_builder.asian_restaurant and city_builder.asian_restaurant.parked_peugeot and city_builder.asian_restaurant.parked_peugeot.visible:
+		p_pos = city_builder.asian_restaurant.get_parked_peugeot_world_pos()
+		dist_rest_peugeot = char_pos.distance_to(p_pos)
+
+	# 2. Check any persistent parked world vehicles (e.g. your parked E-Scooter or Peugeot!)
+	var near_parked := _find_nearest_parked_world_vehicle(char_pos, 4.8)
+	var dist_parked: float = float(near_parked.get("dist", 999.0))
+
+	# Choose the genuinely closest interactable vehicle!
+	if dist_rest_peugeot <= 4.6 and dist_rest_peugeot <= dist_active and dist_rest_peugeot <= dist_parked:
+		if GameState.peugeot_unlocked:
+			# Park our previous vehicle (e.g. E-Scooter!) RIGHT where we left it!
+			var prev_id := GameState.selected_car_id
+			var prev_pos := player_car.global_position
+			var prev_yaw := player_car.global_rotation.y
+			var peugeot_yaw := city_builder.asian_restaurant.parked_peugeot.global_rotation.y
+			city_builder.asian_restaurant.set_parked_peugeot_visible(false)
+			if prev_id != "peugeot_106_rallye":
+				_park_vehicle_in_world(prev_id, prev_pos, prev_yaw)
+			GameState.selected_car_id = "peugeot_106_rallye"
+			GameState.car_config_changed.emit()
+			GameState.save_game()
+			player_car.reset_to_pose(Vector3(p_pos.x, p_pos.y + 0.35, p_pos.z), peugeot_yaw)
+			car_audio.play_ui_tone(760.0, 0.14)
+			_enter_driving()
+			hud.show_toast("PEUGEOT 106 GESTARTET — Dein E-Scooter bleibt geparkt stehen!", 3.0, UITheme.COL_GREEN)
+			return
+		else:
+			hud.show_toast("Dieser Peugeot 106 gehoert dem Seoul Lotus — sprich zuerst drinnen mit Soo-Jin [E]!", 3.2, UITheme.COL_PINK)
+			return
+
+	if not near_parked.is_empty() and dist_parked < dist_active:
+		var target_id: String = str(near_parked["car_id"])
+		var target_node: Node3D = near_parked["node"]
+		var target_pos := target_node.global_position
+		var target_yaw := target_node.global_rotation.y
+
+		# Leave the currently active vehicle parked at its exact position!
+		var prev_id := GameState.selected_car_id
+		var prev_pos := player_car.global_position
+		var prev_yaw := player_car.global_rotation.y
+		_remove_parked_vehicle(target_id)
+		if prev_id != target_id:
+			_park_vehicle_in_world(prev_id, prev_pos, prev_yaw)
+
+		GameState.selected_car_id = target_id
+		GameState.car_config_changed.emit()
+		GameState.save_game()
+		player_car.reset_to_pose(Vector3(target_pos.x, target_pos.y + 0.35, target_pos.z), target_yaw)
+		car_audio.play_ui_tone(720.0, 0.12)
+		_enter_driving()
+		var tname := str(GameState.CAR_CATALOG.get(target_id, {}).get("name", target_id)).to_upper()
+		hud.show_toast("UMGESTIEGEN AUF %s — Altes Fahrzeug bleibt stehen!" % tname, 2.8, UITheme.COL_GREEN)
+		return
+
+	if dist_active <= 5.4:
 		car_audio.play_ui_tone(680.0, 0.10)
 		_enter_driving()
-		hud.show_toast("EINGESTIEGEN — Motor laeuft!", 1.8, UITheme.COL_GREEN)
+		hud.show_toast("EINGESTIEGEN — Bereit zur Fahrt!", 1.8, UITheme.COL_GREEN)
 	else:
-		hud.show_toast("Zu weit vom Fahrzeug entfernt (%.0fm) — gehe naeher heran!" % dist, 2.0, UITheme.COL_PINK)
+		hud.show_toast("Zu weit vom Fahrzeug entfernt (%.0fm) — gehe naeher heran!" % dist_active, 2.0, UITheme.COL_PINK)
 
 
 func _try_repair_at_workshop() -> bool:
@@ -286,12 +606,15 @@ func _enter_garage() -> void:
 	get_tree().paused = false
 	_exit_on_foot_cleanup()
 	if mode != AppMode.GARAGE:
+		_garage_start_car_id = GameState.selected_car_id
 		if player_car.global_position.y > -10.0:
 			_saved_road_pos = player_car.global_position + Vector3(0.0, 0.5, 0.0)
 			_saved_road_yaw = player_car.global_rotation.y
 	mode = AppMode.GARAGE
 	race_manager.cancel_race()
 	police_manager.set_suspended(true)
+	if traffic_manager:
+		traffic_manager.set_suspended(true)
 	menu_manager.hide_all()
 	hud.set_hud_visible(false)
 	garage_ui.open_garage()
@@ -302,7 +625,16 @@ func _enter_garage() -> void:
 
 
 func _exit_garage() -> void:
-	player_car.reset_to_pose(_saved_road_pos, _saved_road_yaw)
+	# If the player picked a different car in Garage, keep their E-Scooter parked right where they left it!
+	if _garage_start_car_id == "e_scooter" and GameState.selected_car_id != "e_scooter":
+		if not _parked_world_nodes.has("e_scooter"):
+			_park_vehicle_in_world("e_scooter", _saved_road_pos - Vector3(0.0, 0.5, 0.0), _saved_road_yaw)
+			player_car.reset_to_pose(_saved_road_pos + Vector3(2.8, 0.0, 0.0), _saved_road_yaw)
+		else:
+			player_car.reset_to_pose(_saved_road_pos, _saved_road_yaw)
+	else:
+		player_car.reset_to_pose(_saved_road_pos, _saved_road_yaw)
+	_sync_parked_vehicles_visibility()
 	chase_camera.snap_to_target()
 	_enter_driving()
 	hud.show_toast("Tuning uebernommen! Viel Spass auf den Strassen.", 2.4, UITheme.COL_GREEN)
@@ -317,11 +649,60 @@ func _reset_player_car() -> void:
 	hud.show_toast("Fahrzeug aufgerichtet!", 1.8, UITheme.COL_CYAN)
 
 
+func _on_home_sleep_midpoint(hours: int) -> void:
+	if not env_controller:
+		return
+	var new_hour := fposmod(env_controller.time_of_day + float(hours), 24.0)
+	env_controller.set_time_of_day(new_hour, true)
+	# When sleeping >= 3 hours with auto weather active, naturally refresh weather for the new part of day!
+	if hours >= 3 and env_controller.dynamic_weather_enabled:
+		var w_pool: Array[String] = ["clear", "partly_cloudy", "partly_cloudy", "foggy", "rain"]
+		env_controller.set_weather(w_pool[randi() % w_pool.size()], true)
+	GameState.save_game()
+
+	# Place player refreshed beside the bed inside their house facing the open front door!
+	if city_builder and city_builder.player_home and player_character:
+		player_character.global_position = city_builder.player_home.get_wake_world_pos()
+		player_character.velocity = Vector3.ZERO
+		_was_inside_home = true
+		if chase_camera:
+			chase_camera.set_on_foot_mode(true, player_character, city_builder.player_home.get_door_outward_yaw())
+
+
+func _open_home_sleep_menu() -> void:
+	if not sleep_ui or sleep_ui.is_open or sleep_ui.is_sleeping:
+		return
+	if player_character:
+		player_character.controls_enabled = false
+		player_character.velocity = Vector3.ZERO
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	sleep_ui.open_sleep_menu(
+		env_controller.time_of_day,
+		env_controller.get_period_label(),
+		env_controller.get_weather_label()
+	)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_menu"):
+		if sleep_ui and sleep_ui.is_sleeping:
+			return
+		if sleep_ui and sleep_ui.is_open:
+			sleep_ui.close_menu()
+			if mode == AppMode.ON_FOOT:
+				player_character.controls_enabled = true
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if dialogue_ui and dialogue_ui.is_open:
+			dialogue_ui.close_dialogue()
+			if mode == AppMode.ON_FOOT:
+				player_character.controls_enabled = true
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
 		if mode == AppMode.DRIVING or mode == AppMode.ON_FOOT:
 			_resume_mode = mode
 			mode = AppMode.PAUSED
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			get_tree().paused = true
 			menu_manager.show_pause_menu()
 		elif mode == AppMode.PAUSED:
@@ -329,6 +710,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			menu_manager.hide_all()
 			if _resume_mode == AppMode.ON_FOOT:
 				mode = AppMode.ON_FOOT
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				hud.set_hud_visible(true)
 			else:
 				_enter_driving()
@@ -337,17 +719,38 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if mode == AppMode.ON_FOOT:
+		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)):
+			return
 		if event.is_action_pressed("exit_enter_car"):
 			_try_reenter_car()
+		elif event.is_action_pressed("camera_switch"):
+			var fp := chase_camera.toggle_on_foot_first_person()
+			hud.show_toast("Kamera: %s" % ("First-Person (Ego-Sicht)" if fp else "Third-Person"), 1.8, UITheme.COL_CYAN)
 		elif event.is_action_pressed("toggle_headlights"):
 			if player_character.global_position.distance_to(player_car.global_position) < 12.0 and player_car.visual_builder:
 				var hstatus := player_car.visual_builder.cycle_headlights()
 				car_audio.play_ui_tone(780.0, 0.08)
 				hud.show_toast("SCHEINWERFER: %s" % hstatus, 1.8, UITheme.COL_CYAN)
 		elif event.is_action_pressed("interact"):
-			_try_repair_at_workshop()
+			if city_builder.player_home and city_builder.player_home.is_player_inside(player_character.global_position):
+				_open_home_sleep_menu()
+			elif city_builder.asian_restaurant and player_character.global_position.distance_to(city_builder.asian_restaurant.get_owner_world_pos()) <= 4.0:
+				player_character.controls_enabled = false
+				player_character.velocity = Vector3.ZERO
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				dialogue_ui.open_owner_dialogue(GameState.restaurant_job_accepted, delivery_manager.target_name if delivery_manager.delivery_active else "")
+			else:
+				_try_repair_at_workshop()
 		elif event.is_action_pressed("open_garage"):
 			_enter_garage()
+		elif event.is_action_pressed("cycle_time"):
+			var tlbl := env_controller.cycle_time_preset()
+			car_audio.play_ui_tone(740.0, 0.08)
+			hud.show_toast("TAGESZEIT: %s  ([T] weiter)" % tlbl, 2.2, Color(1.0, 0.78, 0.36))
+		elif event.is_action_pressed("cycle_weather"):
+			var wlbl := env_controller.cycle_weather()
+			car_audio.play_ui_tone(640.0, 0.08)
+			hud.show_toast("WETTER: %s  ([U] weiter)" % wlbl, 2.2, UITheme.COL_CYAN)
 		return
 
 	if mode != AppMode.DRIVING:
@@ -376,6 +779,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_reset_player_car()
 	elif event.is_action_pressed("open_garage"):
 		_enter_garage()
+	elif event.is_action_pressed("cycle_time"):
+		var tlbl := env_controller.cycle_time_preset()
+		car_audio.play_ui_tone(740.0, 0.08)
+		hud.show_toast("TAGESZEIT: %s  ([T] weiter)" % tlbl, 2.2, Color(1.0, 0.78, 0.36))
+	elif event.is_action_pressed("cycle_weather"):
+		var wlbl := env_controller.cycle_weather()
+		car_audio.play_ui_tone(640.0, 0.08)
+		hud.show_toast("WETTER: %s  ([U] weiter)" % wlbl, 2.2, UITheme.COL_CYAN)
 	elif event.is_action_pressed("toggle_police"):
 		police_manager.toggle_test_pursuit()
 		hud.show_toast(
@@ -398,16 +809,50 @@ func _process(delta: float) -> void:
 		return
 
 	if mode == AppMode.ON_FOOT:
+		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)):
+			hud.set_action_prompt("")
+			return
+
+		# Detect entering Player's Home -> automatically open Sleep / Hours selection!
+		var inside_home := city_builder.player_home != null and city_builder.player_home.is_player_inside(player_character.global_position)
+		if rain_system:
+			var inside_rest := city_builder.asian_restaurant != null and player_character.global_position.distance_to(city_builder.asian_restaurant.global_position) < 5.5
+			rain_system.is_indoors = inside_home or inside_rest
+		if inside_home and not _was_inside_home:
+			_was_inside_home = true
+			_open_home_sleep_menu()
+			hud.set_action_prompt("")
+			return
+		elif not inside_home:
+			_was_inside_home = false
+
 		var dist_to_car := player_character.global_position.distance_to(player_car.global_position)
 		car_audio.on_foot_distance_attenuation = clampf(1.0 - (dist_to_car / 26.0), 0.18, 1.0)
+		var near_owner := city_builder.asian_restaurant != null and player_character.global_position.distance_to(city_builder.asian_restaurant.get_owner_world_pos()) <= 4.0
+		var near_peugeot := city_builder.asian_restaurant != null and city_builder.asian_restaurant.parked_peugeot != null and city_builder.asian_restaurant.parked_peugeot.visible and player_character.global_position.distance_to(city_builder.asian_restaurant.get_parked_peugeot_world_pos()) <= 4.6
+		var near_parked := _find_nearest_parked_world_vehicle(player_character.global_position, 4.8)
 		var ws := city_builder.get_nearest_workshop(player_car.global_position)
 		var car_in_ws := (not ws.is_empty()) and float(ws["dist"]) <= float(ws["radius"])
 		var char_in_ws := car_in_ws and player_character.global_position.distance_to(ws["pos"] as Vector3) <= 13.0
-		if char_in_ws and player_car.car_health < 99.5:
+		if inside_home:
+			hud.set_action_prompt("[E] SCHLAFEN & ZEIT VORSPULEN (DEIN ZUHAUSE)", Color(1.0, 0.86, 0.48))
+		elif near_owner:
+			hud.set_action_prompt("[E] MIT SOO-JIN SPRECHEN (SEOUL LOTUS)", Color(1.0, 0.84, 0.40))
+		elif near_peugeot:
+			if GameState.peugeot_unlocked:
+				hud.set_action_prompt("[F] IN PEUGEOT 106 EINSTEIGEN", UITheme.COL_GREEN)
+			else:
+				hud.set_action_prompt("PEUGEOT 106 (SEOUL LOTUS) — SPRICH DRINNEN MIT SOO-JIN", Color(1.0, 0.78, 0.36))
+		elif not near_parked.is_empty() and float(near_parked["dist"]) < dist_to_car:
+			var p_cid: String = str(near_parked["car_id"])
+			var p_name: String = str(GameState.CAR_CATALOG.get(p_cid, {}).get("name", p_cid)).to_upper()
+			hud.set_action_prompt("[F] AUF %s UMSTEIGEN" % p_name, Color(0.45, 0.98, 0.85))
+		elif char_in_ws and player_car.car_health < 99.5:
 			var cost := mini(GameState.money, player_car.get_repair_cost())
 			hud.set_action_prompt("[E] REPARIEREN ($%s)  |  [F] EINSTEIGEN" % DrivingHUD._format_int(cost), UITheme.COL_GREEN)
 		elif dist_to_car <= 5.4:
-			hud.set_action_prompt("[F] INS FAHRZEUG EINSTEIGEN", UITheme.COL_CYAN)
+			var cur_name: String = str(GameState.CAR_CATALOG.get(GameState.selected_car_id, {}).get("name", "FAHRZEUG")).to_upper()
+			hud.set_action_prompt("[F] IN %s EINSTEIGEN" % cur_name, UITheme.COL_CYAN)
 		else:
 			hud.set_action_prompt("")
 		return

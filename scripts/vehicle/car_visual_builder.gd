@@ -14,6 +14,8 @@ const FERRARI_GLB := "res://assets/models/ferrari/ferrari_f8_real.glb"
 const BMW_M4_GLB := "res://assets/models/cars_realistic/bmw_m4_redeyes.glb"
 const AVENTADOR_GLB := "res://assets/models/cars_realistic/lamborghini_aventador.glb"
 const GTR_GLB := "res://assets/models/cars_realistic/nissan_gtr.glb"
+const PEUGEOT_106_GLB := "res://assets/models/story/peugeot_106_rallye.glb"
+const E_SCOOTER_GLB := "res://assets/models/story/e_scooter.glb"
 
 static var _scene_cache: Dictionary = {}
 static var _threaded_started: Dictionary = {}
@@ -83,6 +85,10 @@ var _has_native_suspension_wheels: bool = false
 
 static func get_glb_path_for_car(car_id: String) -> String:
 	match car_id:
+		"e_scooter":
+			return E_SCOOTER_GLB
+		"peugeot_106_rallye":
+			return PEUGEOT_106_GLB
 		"bmw_m4_redeyes":
 			return BMW_M4_GLB
 		"lamborghini_aventador":
@@ -94,7 +100,7 @@ static func get_glb_path_for_car(car_id: String) -> String:
 
 
 static func start_background_preload() -> void:
-	for path in [FERRARI_GLB, BMW_M4_GLB, AVENTADOR_GLB, GTR_GLB]:
+	for path in [E_SCOOTER_GLB, PEUGEOT_106_GLB, FERRARI_GLB, BMW_M4_GLB, AVENTADOR_GLB, GTR_GLB]:
 		if not _scene_cache.has(path) and not _threaded_started.has(path):
 			if ResourceLoader.load_threaded_request(path, "PackedScene") == OK:
 				_threaded_started[path] = true
@@ -137,8 +143,8 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 	var spoiler: String = str(config.get("spoiler", "lbwk_gt_wing"))
 	var underglow_key: String = str(config.get("underglow", "violet"))
 
-	# Ferrari F8 and BMW M4 are pure high-poly models unaffected by bodykit mesh changes
-	var effective_bodykit: String = "pure" if (car_id == "ferrari_f8_lbwk" or car_id == "bmw_m4_redeyes") else bodykit
+	# Pure high-poly models unaffected by bodykit mesh changes
+	var effective_bodykit: String = "pure" if (car_id == "ferrari_f8_lbwk" or car_id == "bmw_m4_redeyes" or car_id == "peugeot_106_rallye" or car_id == "e_scooter") else bodykit
 
 	# Fast-path: in-place live material/spoiler/underglow update (< 0.2ms, zero GLB rebuild!)
 	if chassis_root != null and is_instance_valid(chassis_root) and car_id == _built_car_id and effective_bodykit == _built_bodykit and is_player == _built_is_player:
@@ -195,6 +201,10 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 	_prepare_materials(config)
 
 	match car_id:
+		"e_scooter":
+			_build_real_e_scooter()
+		"peugeot_106_rallye":
+			_build_real_peugeot_106()
 		"bmw_m4_redeyes":
 			_build_real_bmw_m4()
 		"lamborghini_aventador":
@@ -207,11 +217,14 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 	_spoiler_root = Node3D.new()
 	_spoiler_root.name = "SpoilerRoot"
 	chassis_root.add_child(_spoiler_root)
-	_rebuild_spoiler_node(spoiler, car_id)
-	_build_lights_and_hero_illumination(is_player)
-	_build_damage_visual_rig(is_player)
-	_build_exhaust_and_flames()
-	_build_underglow(underglow_key)
+	if car_id != "e_scooter":
+		_rebuild_spoiler_node(spoiler, car_id)
+		_build_lights_and_hero_illumination(is_player)
+		_build_damage_visual_rig(is_player)
+		_build_exhaust_and_flames()
+		_build_underglow(underglow_key)
+	else:
+		_build_scooter_lights()
 
 	if is_player:
 		var ug_info: Dictionary = GameState.UNDERGLOW_OPTIONS.get(
@@ -713,6 +726,181 @@ func _get_wheel_mesh_metrics(mesh: Mesh, surface_idx: int, is_left_side: bool) -
 	return Vector2(max_r, max_out_x)
 
 
+func _build_real_e_scooter() -> void:
+	# Real 3D Xiaomi Electric Scooter 4 Pro (clean starter vehicle — zero car neon/parts!)
+	var ps := _get_packed_scene(E_SCOOTER_GLB)
+	if ps:
+		var inst := ps.instantiate() as Node3D
+		inst.name = "EScooterModel"
+		# chassis_root already sits at ground y = 0.0! Measured min.y = -0.605 * 1.12 = -0.678 -> y = +0.682 sits tires flush ON asphalt!
+		# Rotate 180 deg (PI) so handlebar/front wheel faces forward (-Z)!
+		inst.scale = Vector3.ONE * 1.12
+		inst.position = Vector3(0.0, 0.682, 0.0)
+		inst.rotation.y = PI
+		chassis_root.add_child(inst)
+	_driver_eye_local = Vector3(0.0, 1.42, 0.10)
+	_has_native_interior = false
+
+
+func _build_scooter_lights() -> void:
+	# Single compact handlebar LED headlight + subtle overhead rim light (zero wide car halos/neon tubes!)
+	var spot := SpotLight3D.new()
+	spot.position = Vector3(0.0, 1.18, -0.44)
+	spot.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
+	spot.light_color = Color(0.95, 0.98, 1.0)
+	spot.light_energy = 18.0
+	spot.spot_range = 42.0
+	spot.spot_angle = 44.0
+	spot.spot_attenuation = 1.0
+	spot.shadow_enabled = false
+	chassis_root.add_child(spot)
+	headlight_spots.append(spot)
+
+	hero_rim_light = OmniLight3D.new()
+	hero_rim_light.position = Vector3(0.0, 2.05, 0.15)
+	hero_rim_light.light_color = Color(0.90, 0.92, 1.0)
+	hero_rim_light.light_energy = 1.6
+	hero_rim_light.omni_range = 6.5
+	hero_rim_light.omni_attenuation = 1.35
+	chassis_root.add_child(hero_rim_light)
+	_apply_headlight_mode()
+
+
+func _build_real_peugeot_106() -> void:
+	# Real 3D Peugeot 106 Rallye — full studio-grade rig matching Ferrari F8 & BMW M4!
+	# Exact measured GLB bounds: Front (+Z) -> needs PI yaw to face -Z; X center = +1.0323,
+	# wheelbase Z midpoint = -0.066, min.y = +0.0419 -> centered 0.00mm flush on asphalt!
+	var ps := _get_packed_scene(PEUGEOT_106_GLB)
+	if not ps:
+		return
+
+	var holder := Node3D.new()
+	holder.name = "Peugeot106Holder"
+	holder.scale = Vector3.ONE * 1.08
+	holder.rotation.y = PI
+	chassis_root.add_child(holder)
+
+	var model := ps.instantiate() as Node3D
+	model.name = "Peugeot106Model"
+	model.position = Vector3(-1.0323, -0.0419, 0.066)
+	holder.add_child(model)
+
+	var oem_plastic := StandardMaterial3D.new()
+	oem_plastic.albedo_color = Color(0.08, 0.085, 0.095)
+	oem_plastic.roughness = 0.56
+	oem_plastic.metallic = 0.08
+
+	var chrome_mat := StandardMaterial3D.new()
+	chrome_mat.albedo_color = Color(0.88, 0.90, 0.94)
+	chrome_mat.metallic = 0.94
+	chrome_mat.roughness = 0.14
+
+	var hl_optic_mat := StandardMaterial3D.new()
+	hl_optic_mat.albedo_color = Color(0.98, 0.97, 0.92)
+	hl_optic_mat.emission_enabled = true
+	hl_optic_mat.emission = Color(1.0, 0.96, 0.86)
+	hl_optic_mat.emission_energy_multiplier = 3.8
+	hl_optic_mat.roughness = 0.08
+
+	# Bucket the 4 real wheel meshes [FL, FR, RL, RR] while styling every exterior material cleanly!
+	var wheel_buckets: Array[Array] = [[], [], [], []]
+	var wheel_centers: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+	var wheel_counts: Array[int] = [0, 0, 0, 0]
+
+	var all_meshes := model.find_children("*", "MeshInstance3D", true, false)
+	for node in all_meshes:
+		var mi := node as MeshInstance3D
+		if not mi or not mi.mesh:
+			continue
+		var nm_low := mi.name.to_lower()
+		var is_wheel_part := ("tire" in nm_low) or ("steelie_rim" in nm_low)
+
+		for s in range(mi.mesh.get_surface_count()):
+			var src_mat := mi.get_active_material(s)
+			var mname := src_mat.resource_name.to_lower() if src_mat else ""
+			if "carclr" in mname:
+				mi.set_surface_override_material(s, _body_mat)
+			elif "tire" in mname or "tire" in nm_low:
+				mi.set_surface_override_material(s, _tire_mat)
+			elif "steelie_rim" in nm_low and "chrome" in mname:
+				# Iconic Peugeot 106 Rallye steelie rims — recolorable in Garage without touching tires/emblems!
+				mi.set_surface_override_material(s, _rim_mat)
+			elif "glass" in mname:
+				mi.set_surface_override_material(s, _glass_mat)
+			elif "flights" in mname:
+				mi.set_surface_override_material(s, hl_optic_mat)
+			elif "material_130" in mname or "material_131" in mname:
+				# Connected live to brake_light_mat so taillights glow red & brighten when braking!
+				mi.set_surface_override_material(s, brake_light_mat)
+			elif "plastics" in mname or "black" in mname:
+				mi.set_surface_override_material(s, oem_plastic)
+			elif "chrome" in mname:
+				mi.set_surface_override_material(s, chrome_mat)
+
+		if is_wheel_part:
+			# Compute world-space center relative to chassis_root to bucket cleanly into [FL, FR, RL, RR]!
+			var c_xf := _get_relative_xf(mi, chassis_root)
+			var c_pos := c_xf * mi.mesh.get_aabb().get_center()
+			var is_front := c_pos.z < 0.0
+			var is_left := c_pos.x < 0.0
+			var w_idx := (0 if is_left else 1) + (0 if is_front else 2)
+			wheel_buckets[w_idx].append({"mi": mi, "xf": c_xf})
+			if "tire" in nm_low:
+				wheel_centers[w_idx] = c_pos
+				wheel_counts[w_idx] += 1
+
+	# Build real turning front wheel pivots & 4 spinning wheel hubs (exact same rig as Ferrari F8 & BMW M4!)
+	for i in range(4):
+		if wheel_buckets[i].is_empty():
+			continue
+		var hub_pos: Vector3 = wheel_centers[i]
+		var pivot := Node3D.new()
+		pivot.name = "PeugeotSteerPivot_%d" % i
+		pivot.position = hub_pos
+		chassis_root.add_child(pivot)
+
+		var spinner := Node3D.new()
+		spinner.name = "PeugeotSpinHub_%d" % i
+		pivot.add_child(spinner)
+
+		# The raw GLB poses the front wheels pre-steered by -15.0 deg!
+		# Un-rotate front wheels (+15.0 deg around Y) inside the spinner so they point 0.00 deg dead straight & spin with ZERO wobble!
+		var unsteer_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(15.0)), Vector3.ZERO) if i < 2 else Transform3D.IDENTITY
+		for entry in wheel_buckets[i]:
+			var src_mi: MeshInstance3D = entry["mi"]
+			var rel_xf: Transform3D = unsteer_xf * Transform3D(Basis.IDENTITY, -hub_pos) * (entry["xf"] as Transform3D)
+			var dup := MeshInstance3D.new()
+			dup.mesh = src_mi.mesh
+			for si in range(src_mi.mesh.get_surface_count()):
+				var ov := src_mi.get_surface_override_material(si)
+				if ov:
+					dup.set_surface_override_material(si, ov)
+			dup.transform = rel_xf
+			dup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			spinner.add_child(dup)
+			src_mi.visible = false
+
+		wheel_pivots.append(pivot)
+		wheel_spinners.append(spinner)
+		_wheel_base_y[i] = hub_pos.y
+
+	_wheel_spin_axis = "x"
+	_wheel_spin_sign = 1.0
+	_has_native_suspension_wheels = true
+	_driver_eye_local = Vector3(-0.34, 1.10, 0.04)
+	_has_native_interior = false
+
+
+func _get_relative_xf(node: Node3D, ancestor: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur and cur != ancestor:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
 func _build_real_bmw_m4() -> void:
 	_has_native_suspension_wheels = true
 	_has_native_interior = true
@@ -953,19 +1141,24 @@ func _rebuild_spoiler_node(spoiler: String, car_id: String) -> void:
 		ch.queue_free()
 	if spoiler == "none":
 		return
-	var wing_z := 2.18 if car_id != "ferrari_f8_lbwk" else 2.10
+	var is_compact := (car_id == "peugeot_106_rallye")
+	var wing_z := 1.72 if is_compact else (2.18 if car_id != "ferrari_f8_lbwk" else 2.10)
 	if spoiler == "ducktail":
-		_add_box(_spoiler_root, Vector3(1.86, 0.14, 0.30), Vector3(0.0, 0.88, wing_z + 0.04), _carbon_mat, Vector3(0.45, 0.0, 0.0))
+		var dw := 1.40 if is_compact else 1.86
+		var dh := 1.36 if is_compact else 0.88
+		_add_box(_spoiler_root, Vector3(dw, 0.12 if is_compact else 0.14, 0.24 if is_compact else 0.30), Vector3(0.0, dh, wing_z + 0.04), _carbon_mat, Vector3(0.45, 0.0, 0.0))
 		return
 
-	var wing_w := 2.22 if spoiler == "lbwk_gt_wing" else 2.38
-	var wing_h := 1.15 if spoiler == "lbwk_gt_wing" else 1.24
+	var wing_w := (1.50 if spoiler == "lbwk_gt_wing" else 1.62) if is_compact else (2.22 if spoiler == "lbwk_gt_wing" else 2.38)
+	var wing_h := (1.46 if spoiler == "lbwk_gt_wing" else 1.54) if is_compact else (1.15 if spoiler == "lbwk_gt_wing" else 1.24)
+	var strut_x := 0.38 if is_compact else 0.52
+	var strut_base := 1.24 if is_compact else 0.74
 	# Sleek curved-profile carbon GT airfoil blade
-	_add_box(_spoiler_root, Vector3(wing_w, 0.048, 0.32), Vector3(0.0, wing_h, wing_z), _carbon_mat, Vector3(-0.09, 0.0, 0.0))
-	for sx in [-0.52, 0.52]:
-		_add_box(_spoiler_root, Vector3(0.038, wing_h - 0.74, 0.22), Vector3(sx, 0.74 + (wing_h - 0.74) * 0.5, wing_z - 0.02), _carbon_mat, Vector3(-0.14, 0.0, 0.0))
+	_add_box(_spoiler_root, Vector3(wing_w, 0.048, 0.28 if is_compact else 0.32), Vector3(0.0, wing_h, wing_z), _carbon_mat, Vector3(-0.09, 0.0, 0.0))
+	for sx in [-strut_x, strut_x]:
+		_add_box(_spoiler_root, Vector3(0.038, wing_h - strut_base, 0.20 if is_compact else 0.22), Vector3(sx, strut_base + (wing_h - strut_base) * 0.5, wing_z - 0.02), _carbon_mat, Vector3(-0.14, 0.0, 0.0))
 	for sx in [-1.0, 1.0]:
-		_add_box(_spoiler_root, Vector3(0.036, 0.30, 0.44), Vector3(sx * (wing_w * 0.5), wing_h - 0.02, wing_z + 0.02), _carbon_mat, Vector3(-0.08, 0.0, 0.0))
+		_add_box(_spoiler_root, Vector3(0.036, 0.26 if is_compact else 0.30, 0.36 if is_compact else 0.44), Vector3(sx * (wing_w * 0.5), wing_h - 0.02, wing_z + 0.02), _carbon_mat, Vector3(-0.08, 0.0, 0.0))
 
 
 func cycle_headlights() -> String:
@@ -978,6 +1171,32 @@ func cycle_headlights() -> String:
 			return "Scheinwerfer: FERNLICHT"
 		_:
 			return "Scheinwerfer: ABBLENDLICHT"
+
+
+func set_parked_mode(parked: bool) -> void:
+	# Parked vehicles switch off bright headlights/underglow so they rest authentically at the curb!
+	for sp in headlight_spots:
+		if is_instance_valid(sp):
+			sp.visible = not parked
+	if _headlight_fill_spot and is_instance_valid(_headlight_fill_spot):
+		_headlight_fill_spot.visible = not parked
+	for b in _headlight_beams:
+		if is_instance_valid(b):
+			b.visible = not parked
+	for h in _headlight_halos:
+		if is_instance_valid(h):
+			h.visible = not parked
+	if hero_rim_light and is_instance_valid(hero_rim_light):
+		hero_rim_light.visible = not parked
+	if underglow_light and is_instance_valid(underglow_light):
+		underglow_light.visible = not parked
+	for bar in _underglow_bars:
+		if is_instance_valid(bar):
+			bar.visible = not parked
+	if _brake_glow_light and is_instance_valid(_brake_glow_light):
+		_brake_glow_light.visible = not parked
+	if brake_light_mat:
+		brake_light_mat.emission_energy_multiplier = 0.25 if parked else 2.2
 
 
 func _apply_headlight_mode() -> void:
@@ -1036,10 +1255,16 @@ void fragment() {
 	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
+	var is_compact := (_built_car_id == "peugeot_106_rallye")
+	var hl_x := 0.58 if is_compact else 0.72
+	var hl_z := -1.80 if is_compact else -2.24
+	var hl_halo_z := -1.78 if is_compact else -2.18
+	var rear_z := 1.92 if is_compact else 2.48
+
 	if is_player:
-		for sx in [-0.72, 0.72]:
+		for sx in [-hl_x, hl_x]:
 			var spot := SpotLight3D.new()
-			spot.position = Vector3(sx, 0.66, -2.24)
+			spot.position = Vector3(sx, 0.66, hl_z)
 			spot.rotation_degrees = Vector3(-6.8, -2.2 if sx < 0.0 else 2.2, 0.0)
 			spot.light_color = Color(0.92, 0.97, 1.0)
 			spot.light_energy = 28.0
@@ -1061,7 +1286,7 @@ void fragment() {
 			var b_mi := MeshInstance3D.new()
 			b_mi.mesh = cone
 			b_mi.material_override = beam_mat
-			b_mi.position = Vector3(sx, 0.44, -7.95)
+			b_mi.position = Vector3(sx, 0.44, hl_z - 5.7)
 			b_mi.rotation_degrees = Vector3(85.0, 0.0, 0.0)
 			b_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			chassis_root.add_child(b_mi)
@@ -1070,20 +1295,20 @@ void fragment() {
 			# Glowing LED lens halo right at the front headlight optics
 			var h_mi := MeshInstance3D.new()
 			var sph := SphereMesh.new()
-			sph.radius = 0.13
-			sph.height = 0.18
+			sph.radius = 0.11 if is_compact else 0.13
+			sph.height = 0.15 if is_compact else 0.18
 			sph.radial_segments = 10
 			sph.rings = 6
 			h_mi.mesh = sph
 			h_mi.material_override = halo_mat
-			h_mi.position = Vector3(sx, 0.60, -2.18)
+			h_mi.position = Vector3(sx, 0.62, hl_halo_z)
 			h_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			chassis_root.add_child(h_mi)
 			_headlight_halos.append(h_mi)
 
 		# Wide near-road projector fill so wet asphalt directly ahead of the nose gleams brilliantly!
 		_headlight_fill_spot = SpotLight3D.new()
-		_headlight_fill_spot.position = Vector3(0.0, 0.72, -2.16)
+		_headlight_fill_spot.position = Vector3(0.0, 0.72, hl_z + 0.08)
 		_headlight_fill_spot.rotation_degrees = Vector3(-14.5, 0.0, 0.0)
 		_headlight_fill_spot.light_color = Color(0.94, 0.97, 1.0)
 		_headlight_fill_spot.light_energy = 12.5
@@ -1095,7 +1320,7 @@ void fragment() {
 
 		# Rear red taillight / brake glow onto wet road behind car
 		_brake_glow_light = OmniLight3D.new()
-		_brake_glow_light.position = Vector3(0.0, 0.56, 2.48)
+		_brake_glow_light.position = Vector3(0.0, 0.56, rear_z)
 		_brake_glow_light.light_color = Color(1.0, 0.08, 0.08)
 		_brake_glow_light.light_energy = 1.6
 		_brake_glow_light.omni_range = 7.5
@@ -1114,15 +1339,15 @@ void fragment() {
 
 		_apply_headlight_mode()
 	else:
-		# Real forward headlights on AI Racers & Police Cars (distance-faded for 60 FPS!)
+		# Real forward headlights on AI Racers, Police Cars & Parked Vehicles (fitted cleanly to compact/full bounds!)
 		var ai_spot := SpotLight3D.new()
-		ai_spot.position = Vector3(0.0, 0.65, -2.25)
+		ai_spot.position = Vector3(0.0, 0.64, hl_z)
 		ai_spot.rotation_degrees = Vector3(-7.0, 0.0, 0.0)
 		ai_spot.light_color = Color(0.92, 0.96, 1.0)
-		ai_spot.light_energy = 26.0
-		ai_spot.spot_range = 68.0
+		ai_spot.light_energy = 14.0 if is_compact else 26.0
+		ai_spot.spot_range = 42.0 if is_compact else 68.0
 		ai_spot.spot_angle = 48.0
-		ai_spot.spot_attenuation = 0.70
+		ai_spot.spot_attenuation = 0.75
 		ai_spot.shadow_enabled = false
 		ai_spot.distance_fade_enabled = true
 		ai_spot.distance_fade_begin = 75.0
@@ -1130,16 +1355,17 @@ void fragment() {
 		chassis_root.add_child(ai_spot)
 		headlight_spots.append(ai_spot)
 
-		for sx in [-0.68, 0.68]:
+		var ai_hx := 0.56 if is_compact else 0.68
+		for sx in [-ai_hx, ai_hx]:
 			var h_mi := MeshInstance3D.new()
 			var sph := SphereMesh.new()
-			sph.radius = 0.11
-			sph.height = 0.14
+			sph.radius = 0.09 if is_compact else 0.11
+			sph.height = 0.12 if is_compact else 0.14
 			sph.radial_segments = 8
 			sph.rings = 5
 			h_mi.mesh = sph
 			h_mi.material_override = halo_mat
-			h_mi.position = Vector3(sx, 0.60, -2.18)
+			h_mi.position = Vector3(sx, 0.60, hl_halo_z)
 			h_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			h_mi.visibility_range_end = 140.0
 			chassis_root.add_child(h_mi)
@@ -1159,11 +1385,12 @@ func _build_damage_visual_rig(is_player: bool) -> void:
 	dmg_mat.metallic = 0.35
 	dmg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
+	var is_compact := (_built_car_id == "peugeot_106_rallye")
 	var zone_specs: Dictionary = {
-		"front": [Vector3(1.55, 0.24, 0.22), Vector3(0.0, 0.44, -2.22), Vector3(0.18, 0.0, 0.04)],
-		"rear": [Vector3(1.55, 0.24, 0.20), Vector3(0.0, 0.46, 2.22), Vector3(-0.14, 0.0, -0.03)],
-		"left": [Vector3(0.14, 0.30, 1.95), Vector3(-1.01, 0.48, 0.0), Vector3(0.0, 0.0, 0.06)],
-		"right": [Vector3(0.14, 0.30, 1.95), Vector3(1.01, 0.48, 0.0), Vector3(0.0, 0.0, -0.06)],
+		"front": [Vector3(1.28 if is_compact else 1.55, 0.22, 0.20), Vector3(0.0, 0.44, -1.80 if is_compact else -2.22), Vector3(0.18, 0.0, 0.04)],
+		"rear": [Vector3(1.28 if is_compact else 1.55, 0.22, 0.18), Vector3(0.0, 0.46, 1.84 if is_compact else 2.22), Vector3(-0.14, 0.0, -0.03)],
+		"left": [Vector3(0.12, 0.28, 1.58 if is_compact else 1.95), Vector3(-0.78 if is_compact else -1.01, 0.48, 0.0), Vector3(0.0, 0.0, 0.06)],
+		"right": [Vector3(0.12, 0.28, 1.58 if is_compact else 1.95), Vector3(0.78 if is_compact else 1.01, 0.48, 0.0), Vector3(0.0, 0.0, -0.06)],
 	}
 	for zk in zone_specs.keys():
 		var sp: Array = zone_specs[zk]
@@ -1179,7 +1406,7 @@ func _build_damage_visual_rig(is_player: bool) -> void:
 
 	_hood_smoke = GPUParticles3D.new()
 	_hood_smoke.name = "HoodDamageSmoke"
-	_hood_smoke.position = Vector3(0.0, 0.82, -1.55)
+	_hood_smoke.position = Vector3(0.0, 0.84, -1.24 if is_compact else -1.55)
 	_hood_smoke.local_coords = false
 	_hood_smoke.amount = 36
 	_hood_smoke.lifetime = 1.4
@@ -1232,22 +1459,25 @@ func _build_exhaust_and_flames() -> void:
 	flame_mat.emission_energy_multiplier = 8.0
 	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	for sx in [-0.36, 0.36]:
+	var is_compact := (_built_car_id == "peugeot_106_rallye")
+	var flame_xs: Array = [-0.42] if is_compact else [-0.36, 0.36]
+	var flame_z := 2.04 if is_compact else 2.66
+	for sx in flame_xs:
 		var cone := CylinderMesh.new()
 		cone.top_radius = 0.01
-		cone.bottom_radius = 0.08
-		cone.height = 0.88
+		cone.bottom_radius = 0.065 if is_compact else 0.08
+		cone.height = 0.68 if is_compact else 0.88
 		var flame_mi := MeshInstance3D.new()
 		flame_mi.mesh = cone
 		flame_mi.material_override = flame_mat
-		flame_mi.position = Vector3(sx, 0.28, 2.66)
+		flame_mi.position = Vector3(sx, 0.25 if is_compact else 0.28, flame_z)
 		flame_mi.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 		flame_mi.visible = false
 		chassis_root.add_child(flame_mi)
 		exhaust_flames.append(flame_mi)
 
 	exhaust_light = OmniLight3D.new()
-	exhaust_light.position = Vector3(0.0, 0.38, 2.75)
+	exhaust_light.position = Vector3(0.0, 0.36, flame_z + 0.10)
 	exhaust_light.light_color = Color(0.28, 0.72, 1.0)
 	exhaust_light.light_energy = 0.0
 	exhaust_light.omni_range = 10.0
@@ -1268,10 +1498,16 @@ func _build_underglow(underglow_key: String) -> void:
 	underglow_mat.emission_energy_multiplier = 4.8
 
 	_underglow_bars.clear()
-	for sx in [-0.98, 0.98]:
-		_underglow_bars.append(_add_box(chassis_root, Vector3(0.04, 0.035, 2.55), Vector3(sx, 0.10, 0.0), underglow_mat))
-	_underglow_bars.append(_add_box(chassis_root, Vector3(1.5, 0.035, 0.04), Vector3(0.0, 0.10, -1.80), underglow_mat))
-	_underglow_bars.append(_add_box(chassis_root, Vector3(1.5, 0.035, 0.04), Vector3(0.0, 0.10, 1.84), underglow_mat))
+	var is_compact := (_built_car_id == "peugeot_106_rallye")
+	var ug_x := 0.74 if is_compact else 0.98
+	var ug_len := 2.02 if is_compact else 2.55
+	var ug_w := 1.20 if is_compact else 1.50
+	var ug_zf := -1.46 if is_compact else -1.80
+	var ug_zr := 1.48 if is_compact else 1.84
+	for sx in [-ug_x, ug_x]:
+		_underglow_bars.append(_add_box(chassis_root, Vector3(0.04, 0.035, ug_len), Vector3(sx, 0.10, 0.0), underglow_mat))
+	_underglow_bars.append(_add_box(chassis_root, Vector3(ug_w, 0.035, 0.04), Vector3(0.0, 0.10, ug_zf), underglow_mat))
+	_underglow_bars.append(_add_box(chassis_root, Vector3(ug_w, 0.035, 0.04), Vector3(0.0, 0.10, ug_zr), underglow_mat))
 	for bar in _underglow_bars:
 		bar.visible = energy > 0.01
 
