@@ -53,11 +53,16 @@ var handbrake_active: bool = false
 var grounded_wheels: int = 0
 var controls_enabled: bool = true
 
-# Vehicle Damage Model (0..100% health + 4 directional body zones)
+# Vehicle Damage Model (0..100% health + real 3D localized dents, scratches & glass cracks)
 var car_health: float = 100.0
 var zone_damage: Dictionary = {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0}
 var _prev_horiz_vel: Vector3 = Vector3.ZERO
+var _prev_lin_vel: Vector3 = Vector3.ZERO
 var _damage_cooldown: float = 0.0
+var _scrape_cooldown: float = 0.0
+var _last_contact_local: Vector3 = Vector3.ZERO
+var _last_contact_inward: Vector3 = Vector3.ZERO
+var _has_recent_contact: bool = false
 var _spark_emitter: GPUParticles3D
 
 # Drift scoring
@@ -83,6 +88,7 @@ var _drift_sustain: float = 0.0
 var visual_builder: CarVisualBuilder
 var _raycasts: Array[RayCast3D] = []
 var _smoke_emitters: Array[GPUParticles3D] = []
+var _spray_emitters: Array[GPUParticles3D] = []
 
 
 func _ready() -> void:
@@ -93,7 +99,7 @@ func _ready() -> void:
 	continuous_cd = true
 	can_sleep = false
 	contact_monitor = true
-	max_contacts_reported = 4
+	max_contacts_reported = 6
 
 	# Smooth low-friction chassis collider well above road height so it NEVER scrapes asphalt
 	var phys_mat := PhysicsMaterial.new()
@@ -124,6 +130,7 @@ func _ready() -> void:
 	add_child(visual_builder)
 
 	_create_tire_smoke_emitters()
+	_create_wet_spray_emitters()
 	_create_impact_spark_emitter()
 	apply_game_state_config()
 	GameState.car_config_changed.connect(apply_game_state_config)
@@ -161,8 +168,9 @@ func apply_game_state_config() -> void:
 	if cid == "e_scooter":
 		_gear_max_speeds = [52.0]
 	elif cid == "peugeot_106_rallye":
-		# Classic 5-speed econobox gearing (shifts through 1->2->3->4->5 up to 116 km/h!)
-		_gear_max_speeds = [28.0, 52.0, 76.0, 98.0, 128.0]
+		# 5-Gang-Econobox mit moderater Endgeschwindigkeit (~150 km/h):
+		# spürbar zügiger als vorher, aber weit entfernt von den Supercars.
+		_gear_max_speeds = [38.0, 68.0, 96.0, 124.0, 156.0]
 	else:
 		_gear_max_speeds = GEAR_MAX_SPEEDS.duplicate()
 
@@ -247,6 +255,63 @@ func _create_tire_smoke_emitters() -> void:
 		_smoke_emitters.append(p)
 
 
+func _create_wet_spray_emitters() -> void:
+	# Fine aerodynamic rooster-tail water spray behind rear tires when driving fast on wet/rainy asphalt!
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.75, 0.75)
+	quad.material = MaterialLibrary.get_tire_smoke_material()
+
+	var color_grad := Gradient.new()
+	color_grad.offsets = PackedFloat32Array([0.0, 0.18, 0.65, 1.0])
+	color_grad.colors = PackedColorArray([
+		Color(0.84, 0.88, 0.94, 0.0),
+		Color(0.80, 0.86, 0.94, 0.30),
+		Color(0.76, 0.82, 0.90, 0.14),
+		Color(0.72, 0.78, 0.86, 0.0),
+	])
+	var color_tex := GradientTexture1D.new()
+	color_tex.gradient = color_grad
+
+	var scale_curve := Curve.new()
+	scale_curve.add_point(Vector2(0.0, 0.30))
+	scale_curve.add_point(Vector2(0.45, 0.95))
+	scale_curve.add_point(Vector2(1.0, 1.85))
+	var scale_tex := CurveTexture.new()
+	scale_tex.curve = scale_curve
+
+	for rear_idx in [2, 3]:
+		var sp := GPUParticles3D.new()
+		sp.name = "WetTireSpray_%d" % rear_idx
+		sp.position = Vector3(WHEEL_OFFSETS[rear_idx].x * 0.96, -0.22, WHEEL_OFFSETS[rear_idx].z + 0.36)
+		sp.local_coords = false
+		sp.amount = 42
+		sp.lifetime = 0.62
+		sp.randomness = 0.25
+		sp.emitting = false
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.visibility_aabb = AABB(Vector3(-25, -4, -25), Vector3(50, 12, 50))
+		sp.draw_pass_1 = quad
+
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		pm.emission_sphere_radius = 0.14
+		pm.direction = Vector3(0.0, 0.42, 1.0)
+		pm.spread = 24.0
+		pm.initial_velocity_min = 2.5
+		pm.initial_velocity_max = 6.2
+		pm.gravity = Vector3(0.0, -4.5, 0.0)
+		pm.damping_min = 2.4
+		pm.damping_max = 4.2
+		pm.scale_min = 0.7
+		pm.scale_max = 1.15
+		pm.scale_curve = scale_tex
+		pm.color_ramp = color_tex
+		sp.process_material = pm
+
+		add_child(sp)
+		_spray_emitters.append(sp)
+
+
 func _create_impact_spark_emitter() -> void:
 	var sp := GPUParticles3D.new()
 	sp.name = "CollisionSparks"
@@ -289,39 +354,134 @@ func _create_impact_spark_emitter() -> void:
 	_spark_emitter = sp
 
 
-func apply_collision_damage(impact_dv: float, local_impulse: Vector3) -> void:
-	if impact_dv < 6.8 or _damage_cooldown > 0.0:
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	var n_contacts := state.get_contact_count()
+	if n_contacts <= 0 or not visual_builder or not visual_builder.chassis_root:
+		_has_recent_contact = false
 		return
-	var dmg := clampf((impact_dv - 6.0) * 1.65, 4.0, 26.0)
+
+	var ch := visual_builder.chassis_root
+	var ch_inv_basis := ch.global_transform.basis.inverse()
+	var pre_vel := _prev_lin_vel if _prev_lin_vel.length_squared() > state.linear_velocity.length_squared() else state.linear_velocity
+
+	var best_impact := 0.0
+	var best_scrape := 0.0
+	var best_pos := Vector3.ZERO
+	var best_inward := Vector3.ZERO
+	var best_scrape_dir := Vector3(0.0, 0.0, 1.0)
+	var found_body_hit := false
+
+	for i in range(n_contacts):
+		var world_n := state.get_contact_local_normal(i)
+		# Skip flat road / ramp surface contacts (only wall, barrier, pole & vehicle collisions!)
+		if absf(world_n.y) > 0.62:
+			continue
+
+		var world_pt := state.get_contact_collider_position(i)
+		var local_pt := ch.to_local(world_pt)
+		var inward_local := (ch_inv_basis * world_n).normalized()
+		# Guarantee inward_local ALWAYS points into the chassis so dents crush INWARD!
+		var to_center := Vector3(-local_pt.x, 0.55 - local_pt.y, -local_pt.z)
+		if inward_local.dot(to_center) < 0.0:
+			inward_local = -inward_local
+			world_n = -world_n
+
+		var col_vel := state.get_contact_collider_velocity_at_position(i)
+		var rel_vel := pre_vel - col_vel
+		var v_norm := maxf(0.0, -rel_vel.dot(world_n))
+		var tang_vel := rel_vel - world_n * rel_vel.dot(world_n)
+		var v_tang := tang_vel.length()
+
+		found_body_hit = true
+		if v_norm > best_impact or (v_norm >= best_impact - 0.5 and v_tang > best_scrape):
+			best_impact = v_norm
+			best_scrape = v_tang
+			best_pos = local_pt
+			best_inward = inward_local
+			if v_tang > 0.4:
+				best_scrape_dir = (ch_inv_basis * tang_vel).normalized()
+			else:
+				best_scrape_dir = Vector3(0.0, 0.0, 1.0)
+
+	if not found_body_hit:
+		_has_recent_contact = false
+		return
+
+	_last_contact_local = best_pos
+	_last_contact_inward = best_inward
+	_has_recent_contact = true
+
+	# Hard / medium impact -> real 3D crumpled dent (Beule) + deep scratches!
+	if _damage_cooldown <= 0.0 and best_impact >= 4.0:
+		apply_localized_impact(best_pos, best_inward, best_impact, best_scrape_dir, best_scrape)
+	# Grazing wall / guardrail / car side-scrape -> elongated directional Kratzer + side sparks!
+	elif _scrape_cooldown <= 0.0 and best_scrape >= 4.5:
+		apply_localized_impact(best_pos, best_inward, maxf(best_impact, 2.2), best_scrape_dir, best_scrape, true)
+
+
+func apply_localized_impact(
+	car_local_pos: Vector3,
+	car_local_inward: Vector3,
+	impact_speed: float,
+	scrape_dir: Vector3 = Vector3(0.0, 0.0, 1.0),
+	scrape_speed: float = 0.0,
+	is_scrape_only: bool = false
+) -> void:
 	var zone := "front"
-	if absf(local_impulse.z) >= absf(local_impulse.x):
-		zone = "front" if local_impulse.z > 0.0 else "rear"
+	if absf(car_local_pos.z) >= absf(car_local_pos.x) * 1.45:
+		zone = "front" if car_local_pos.z < 0.0 else "rear"
 	else:
-		zone = "right" if local_impulse.x < 0.0 else "left"
+		zone = "left" if car_local_pos.x < 0.0 else "right"
+
+	var dmg := 0.0
+	if is_scrape_only:
+		dmg = clampf((scrape_speed - 3.5) * 0.28, 1.2, 4.5)
+		_scrape_cooldown = 0.24
+	else:
+		dmg = clampf((impact_speed - 3.2) * 1.55, 3.5, 26.0)
+		_damage_cooldown = 0.28
+		_scrape_cooldown = 0.22
 
 	car_health = maxf(5.0, car_health - dmg)
 	zone_damage[zone] = clampf(float(zone_damage.get(zone, 0.0)) + dmg / 58.0, 0.0, 1.0)
-	_damage_cooldown = 0.42
 
 	if _spark_emitter:
-		match zone:
-			"front": _spark_emitter.position = Vector3(0.0, 0.55, -2.05)
-			"rear":  _spark_emitter.position = Vector3(0.0, 0.55, 2.05)
-			"left":  _spark_emitter.position = Vector3(-1.02, 0.55, 0.0)
-			"right": _spark_emitter.position = Vector3(1.02, 0.55, 0.0)
+		# Emit sparks right at the exact 3D impact/scrape contact point!
+		_spark_emitter.position = Vector3(
+			clampf(car_local_pos.x, -1.08, 1.08),
+			clampf(car_local_pos.y - 0.35, 0.05, 0.85),
+			clampf(car_local_pos.z, -2.28, 2.28)
+		)
 		_spark_emitter.restart()
 		_spark_emitter.emitting = true
 
 	if visual_builder:
-		visual_builder.update_damage_visuals(car_health, zone_damage)
+		visual_builder.apply_localized_damage(car_local_pos, car_local_inward, impact_speed, scrape_dir, scrape_speed, car_health)
 	damage_taken.emit(dmg, car_health, zone)
+
+
+func apply_collision_damage(impact_dv: float, local_impulse: Vector3) -> void:
+	if impact_dv < 5.8 or _damage_cooldown > 0.0:
+		return
+	var pos := _last_contact_local
+	var inward := _last_contact_inward
+	if not _has_recent_contact:
+		var imp_dir := local_impulse.normalized() if local_impulse.length_squared() > 0.001 else Vector3(0.0, 0.0, 1.0)
+		# Impulse points opposite the wall into the car -> contact sits on the opposite exterior face!
+		pos = Vector3(-imp_dir.x * 1.0, 0.56, -imp_dir.z * 2.18)
+		inward = imp_dir
+	var local_vel := global_transform.basis.inverse() * _prev_lin_vel
+	var scrape_vec := local_vel - inward * local_vel.dot(inward)
+	var scrape_spd := scrape_vec.length()
+	var scrape_dir := scrape_vec.normalized() if scrape_spd > 0.4 else Vector3(0.0, 0.0, 1.0)
+	apply_localized_impact(pos, inward, impact_dv, scrape_dir, scrape_spd, false)
 
 
 func repair_vehicle() -> void:
 	car_health = 100.0
 	zone_damage = {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0}
 	if visual_builder:
-		visual_builder.update_damage_visuals(100.0, zone_damage)
+		visual_builder.repair_damage_visuals()
 	car_repaired.emit()
 
 
@@ -343,7 +503,10 @@ func reset_to_pose(pos: Vector3, yaw_rad: float) -> void:
 	_smooth_yaw_rate = 0.0
 	_smooth_steer_input = 0.0
 	_prev_horiz_vel = Vector3.ZERO
+	_prev_lin_vel = Vector3.ZERO
 	_damage_cooldown = 0.65
+	_scrape_cooldown = 0.65
+	_has_recent_contact = false
 
 
 func refill_nitro() -> void:
@@ -366,13 +529,15 @@ func _physics_process(delta: float) -> void:
 	var dt := maxf(delta, 0.001)
 	if _damage_cooldown > 0.0:
 		_damage_cooldown = maxf(0.0, _damage_cooldown - dt)
+	if _scrape_cooldown > 0.0:
+		_scrape_cooldown = maxf(0.0, _scrape_cooldown - dt)
 
-	# Detect genuine hard chassis collisions (buildings, barriers, police cars) via horizontal delta-V
+	# Fallback delta-V impact detection (complements _integrate_forces exact 3D contact sampling)
 	var cur_horiz_vel := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 	if _damage_cooldown <= 0.0 and get_contact_count() > 0:
 		var dv_vec := cur_horiz_vel - _prev_horiz_vel
 		var dv_mag := dv_vec.length()
-		if dv_mag > 7.2 and _prev_horiz_vel.length() > 7.5:
+		if dv_mag > 6.2 and _prev_horiz_vel.length() > 6.5:
 			var local_dv := global_transform.basis.inverse() * dv_vec
 			apply_collision_damage(dv_mag, local_dv)
 
@@ -473,6 +638,9 @@ func _physics_process(delta: float) -> void:
 		car_right = car_basis.x
 		car_up = car_basis.y
 
+		# Capture total horizontal speed before lateral damping so full-throttle drifts NEVER slow down!
+		var pre_drift_speed := Vector2(forward_speed, lateral_speed).length()
+
 		# Longitudinal acceleration, braking, reverse & aerodynamic drag
 		var dmg_power_mult := lerpf(0.76, 1.0, clampf(car_health / 35.0, 0.0, 1.0)) if car_health < 35.0 else 1.0
 		var max_spd_ms := ((max_speed_kmh * lerpf(0.84, 1.0, clampf(car_health / 35.0, 0.0, 1.0))) + (nitro_speed_bonus_kmh if nitro_active else 0.0)) / 3.6
@@ -510,56 +678,90 @@ func _physics_process(delta: float) -> void:
 		if nitro_active:
 			new_fwd = minf(max_spd_ms, new_fwd + nitro_accel_bonus * dt)
 
-		# True Handbrake & Sustain-Drift State Machine
+		# True Handbrake & Throttle-Steered Sustain-Drift State Machine
+		# (Normal non-drift driving stays 100% IDENTICAL to original planted handling!)
 		var slip_angle := 0.0
 		if absf(new_fwd) > 3.0:
 			slip_angle = rad_to_deg(atan2(absf(lateral_speed), absf(new_fwd)))
 		drift_angle_deg = slip_angle
 
+		var drift_dir := signf(lateral_speed) if absf(lateral_speed) > 1.0 else signf(_smooth_steer_input)
+		var steer_with_drift := _smooth_steer_input * drift_dir # >0 into curve, <0 counter-steering
+
 		if handbrake_active and speed_kmh > 20.0:
 			_drift_sustain = 1.0
 		elif _drift_sustain > 0.0:
-			# Sustain power-slide while holding throttle + steering; snap back cleanly as soon as wheel straightens!
-			if raw_accel > 0.25 and speed_kmh > 30.0 and absf(_smooth_steer_input) > 0.25:
-				_drift_sustain = maxf(0.55, _drift_sustain - dt * 0.45)
+			# Stay cleanly in drift as long as throttle is pressed (even with neutral steering or counter-steer!);
+			# lifting off gas or counter-steering straight exits cleanly!
+			if raw_accel > 0.25 and speed_kmh > 24.0 and (slip_angle > 6.5 or absf(_smooth_steer_input) > 0.25):
+				if steer_with_drift < -0.35 and slip_angle < 11.5:
+					_drift_sustain = maxf(0.0, _drift_sustain - dt * 4.2)
+				else:
+					_drift_sustain = lerpf(_drift_sustain, 0.92, 1.0 - exp(-4.0 * dt))
 			else:
-				_drift_sustain = maxf(0.0, _drift_sustain - dt * 4.5)
+				_drift_sustain = maxf(0.0, _drift_sustain - dt * 3.8)
 
 		var want_drift := _drift_sustain > 0.15 or (speed_kmh > 55.0 and absf(_smooth_steer_input) > 0.85 and slip_angle > 13.0)
 
-		# Lateral grip: planted rails (12.0) normally -> instant low rear grip (0.95) on Handbrake!
-		var target_grip := (0.95 if handbrake_active else (2.1 if want_drift else 12.0)) * grip_multiplier
+		# Lateral grip: 100% unchanged planted grip (12.0) normally; in drift, gas controls rear looseness!
+		var drift_grip := lerpf(3.4, 1.38, clampf(raw_accel, 0.0, 1.0))
+		var target_grip := (0.95 if handbrake_active else (drift_grip if want_drift else 12.0)) * grip_multiplier
 		var grip_blend_rate := 24.0 if target_grip < _current_lat_grip else 5.5
 		_current_lat_grip = lerpf(_current_lat_grip, target_grip, 1.0 - exp(-grip_blend_rate * dt))
 
 		# Analytic exponential lateral damping -> ZERO sideways wobble/shimmy!
 		var new_lat := lateral_speed * exp(-_current_lat_grip * dt)
 
-		# Smooth speed-sensitive steering yaw rate (snappy 1.85x turn-in when pulling Handbrake!)
+		# Smooth speed-sensitive steering yaw rate + Throttle-Steering inside active drifts!
 		var speed_steer_factor := clampf(absf(new_fwd) / 6.5, 0.0, 1.0)
 		var dir_sign := 1.0 if new_fwd >= -0.1 else -1.0
 		var max_yaw_rate := lerpf(2.35, 0.96, pow(speed_ratio, 0.65))
-		if handbrake_active:
-			max_yaw_rate *= 1.85 * drift_multiplier
-		elif want_drift:
-			max_yaw_rate *= 1.45 * drift_multiplier
-
 		var target_yaw := _smooth_steer_input * dir_sign * max_yaw_rate * speed_steer_factor
-		_smooth_yaw_rate = lerpf(_smooth_yaw_rate, target_yaw, 1.0 - exp(-(15.0 if handbrake_active else 11.5) * dt))
 
-		# Real Handbrake Tail-Whip & Power-Oversteer Drift Kick!
+		if handbrake_active:
+			target_yaw = _smooth_steer_input * dir_sign * max_yaw_rate * 1.85 * drift_multiplier * speed_steer_factor
+		elif want_drift and new_fwd > 4.0 and absf(lateral_speed) > 1.2:
+			# Throttle-Steering in Drift:
+			# - More gas -> nose rotates tighter into the curve & deepens drift angle
+			# - Feathering / lifting gas -> car widens out and straightens cleanly
+			# - Counter-steering + gas -> holds wide sweeping arc or transitions smoothly!
+			var throttle_yaw := drift_dir * raw_accel * clampf(slip_angle / 26.0, 0.25, 1.0) * lerpf(0.95, 0.55, speed_ratio) * drift_multiplier
+			var steer_yaw := _smooth_steer_input * dir_sign * max_yaw_rate * 1.18 * drift_multiplier * speed_steer_factor
+			var anti_spin := 0.0
+			if slip_angle > 33.0:
+				anti_spin = -drift_dir * clampf((slip_angle - 33.0) / 10.0, 0.0, 1.5) * 1.85
+			target_yaw = clampf(throttle_yaw + steer_yaw + anti_spin, -2.6, 2.6)
+
+		_smooth_yaw_rate = lerpf(_smooth_yaw_rate, target_yaw, 1.0 - exp(-(15.0 if handbrake_active else (9.5 if want_drift else 11.5)) * dt))
+
+		# Real Handbrake Tail-Whip & Throttle-Controlled Drift Angle Balance!
 		if handbrake_active and absf(_smooth_steer_input) > 0.12 and new_fwd > 6.0:
 			new_lat += _smooth_steer_input * clampf(new_fwd * 0.55, 5.5, 22.0) * dt * 6.5
-		elif want_drift and raw_accel > 0.25 and absf(_smooth_steer_input) > 0.20 and new_fwd > 10.0:
-			new_lat += _smooth_steer_input * clampf(new_fwd * 0.25, 2.5, 10.0) * dt * 2.8
+		elif want_drift and raw_accel > 0.25 and new_fwd > 6.0 and absf(drift_dir) > 0.5:
+			# Gas holds & deepens drift angle; steering modulates angle (into turn = deeper, counter-steer = flatter!)
+			var tgt_deg := lerpf(16.0, 28.0, clampf(raw_accel * drift_multiplier, 0.0, 1.0))
+			if steer_with_drift > 0.12:
+				tgt_deg += 8.0 * steer_with_drift
+			elif steer_with_drift < -0.12:
+				tgt_deg = maxf(6.0, tgt_deg + 22.0 * steer_with_drift)
+			var desired_lat := drift_dir * new_fwd * tan(deg_to_rad(clampf(tgt_deg, 5.0, 38.0)))
+			var bal_rate := 2.6 if steer_with_drift >= -0.1 else 4.0
+			new_lat = lerpf(new_lat, desired_lat, 1.0 - exp(-bal_rate * dt))
 
 		# Cap drift angle to an ultra-satisfying, controllable ~38 deg max slide
 		var max_lat := maxf(5.0, absf(new_fwd) * 0.78)
 		new_lat = clampf(new_lat, -max_lat, max_lat)
 
-		# Keep speed alive during stylish power-drifts
-		if is_drifting and raw_accel > 0.2 and not handbrake_active and new_fwd < max_spd_ms:
-			new_fwd += 4.2 * drift_multiplier * dt
+		# NEVER lose speed while drifting on Gas! Preserve momentum + gentle forward drive!
+		if want_drift and raw_accel > 0.25 and not handbrake_active and new_fwd > 3.5:
+			var post_drift_speed := Vector2(new_fwd, new_lat).length()
+			if post_drift_speed > 1.0:
+				var drift_cap := max_spd_ms * 0.90
+				var extra_pull := (1.8 * raw_accel * drift_multiplier * dt) if post_drift_speed < drift_cap else 0.0
+				var target_spd := minf(drift_cap, maxf(post_drift_speed, pre_drift_speed + extra_pull))
+				var s_ratio := target_spd / post_drift_speed
+				new_fwd *= s_ratio
+				new_lat *= s_ratio
 
 		var horiz_vel := car_fwd * new_fwd + car_right * new_lat
 		linear_velocity = Vector3(horiz_vel.x, new_vy, horiz_vel.z)
@@ -580,6 +782,7 @@ func _physics_process(delta: float) -> void:
 	_update_drift_scoring(dt)
 	_update_visuals_and_smoke(dt, raw_accel, raw_brake, _smooth_steer_input)
 	_prev_horiz_vel = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+	_prev_lin_vel = linear_velocity
 
 
 func _update_gearbox_and_rpm(dt: float) -> void:
@@ -669,3 +872,11 @@ func _update_visuals_and_smoke(dt: float, accel: float, brake: float, steer: flo
 		emitter.emitting = emit_smoke
 		if emit_smoke:
 			emitter.amount_ratio = smoke_density
+
+	var wet := MaterialLibrary.current_road_wetness
+	var emit_spray := grounded_wheels >= 2 and wet > 0.48 and speed_kmh > 34.0 and global_position.y > -5.0
+	var spray_ratio := clampf(((speed_kmh - 32.0) / 145.0) * ((wet - 0.45) / 0.55), 0.08, 1.0)
+	for sp in _spray_emitters:
+		sp.emitting = emit_spray
+		if emit_spray:
+			sp.amount_ratio = spray_ratio

@@ -27,6 +27,11 @@ var deliveries_completed: int = 0
 # Persistent parked world vehicles: car_id -> {"pos": [x, y, z], "yaw": float}
 var parked_vehicles: Dictionary = {}
 
+# Living City Calendar & Persistent NPC Memory / Relationships
+var current_day: int = 1
+var current_weekday: int = 4 # 0=Mo .. 4=Fr .. 6=So
+var npc_memory: Dictionary = {}
+
 # Visual & performance tuning stored per car
 var car_configs: Dictionary = {}
 
@@ -49,7 +54,7 @@ var settings: Dictionary = {
 	"dynamic_time_cycle": true,
 	"dynamic_weather_cycle": true,
 	"weather_preset": "partly_cloudy",
-	"time_of_day": 18.55,
+	"time_of_day": 16.95,
 }
 
 # Car catalog with base stats
@@ -75,8 +80,8 @@ const CAR_CATALOG: Dictionary = {
 		"name": "Peugeot 106",
 		"subtitle": "1.1L 60 PS Liefer-Kruecke (Seoul Lotus)",
 		"price": 0,
-		"base_power": 0.21,
-		"base_top_speed": 116.0,
+		"base_power": 0.28,
+		"base_top_speed": 150.0,
 		"base_grip": 0.88,
 		"base_drift": 0.72,
 		"has_nitro": false,
@@ -346,6 +351,37 @@ func update_setting(key: String, value: Variant) -> void:
 	settings_changed.emit()
 
 
+## Setzt Story und Fortschritt komplett zurueck. Einstellungen bleiben erhalten.
+func reset_progress() -> void:
+	money = 35000
+	xp = 0
+	rep_level = 1
+	best_drift_score = 0
+	races_won = 0
+	pursuits_escaped = 0
+	selected_car_id = "e_scooter"
+	unlocked_cars.assign(["e_scooter", "ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "gtr_r35_midnight"])
+	restaurant_job_accepted = false
+	peugeot_unlocked = false
+	deliveries_completed = 0
+	parked_vehicles = {}
+	current_day = 1
+	current_weekday = 4
+	npc_memory = {}
+	race_records = {}
+	car_configs = {}
+	_init_default_car_configs()
+	save_game()
+
+
+func advance_day(days: int = 1) -> void:
+	if days <= 0:
+		return
+	current_day += days
+	current_weekday = (current_weekday + days) % 7
+	save_game()
+
+
 func save_game() -> void:
 	var data := {
 		"perf_v4": true,
@@ -360,6 +396,9 @@ func save_game() -> void:
 		"peugeot_unlocked": peugeot_unlocked,
 		"deliveries_completed": deliveries_completed,
 		"parked_vehicles": parked_vehicles,
+		"current_day": current_day,
+		"current_weekday": current_weekday,
+		"npc_memory": npc_memory,
 		"selected_car_id": selected_car_id,
 		"unlocked_cars": unlocked_cars,
 		"car_configs": car_configs,
@@ -392,6 +431,10 @@ func load_game() -> void:
 	deliveries_completed = int(data.get("deliveries_completed", 0))
 	if data.has("parked_vehicles") and typeof(data["parked_vehicles"]) == TYPE_DICTIONARY:
 		parked_vehicles = data["parked_vehicles"]
+	current_day = int(data.get("current_day", 1))
+	current_weekday = posmod(int(data.get("current_weekday", 4)), 7)
+	if data.has("npc_memory") and typeof(data["npc_memory"]) == TYPE_DICTIONARY:
+		npc_memory = data["npc_memory"]
 	if peugeot_unlocked and not unlocked_cars.has("peugeot_106_rallye"):
 		unlocked_cars.append("peugeot_106_rallye")
 	if bool(data.get("story_v1", false)) and data.has("selected_car_id") and CAR_CATALOG.has(data["selected_car_id"]):

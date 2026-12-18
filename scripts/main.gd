@@ -29,6 +29,8 @@ var traffic_manager: TrafficManager
 var delivery_manager: DeliveryManager
 var dialogue_ui: DialogueUI
 var sleep_ui: SleepUI
+var npc_interaction_ui: NPCInteractionUI
+var world_director: WorldDirector
 var hud: DrivingHUD
 var garage_ui: GarageUI
 var menu_manager: MenuManager
@@ -135,6 +137,20 @@ func _build_world_and_systems() -> void:
 	sleep_ui.name = "SleepUI"
 	add_child(sleep_ui)
 
+	npc_interaction_ui = NPCInteractionUI.new()
+	npc_interaction_ui.name = "NPCInteractionUI"
+	add_child(npc_interaction_ui)
+
+	world_director = WorldDirector.new()
+	world_director.name = "WorldDirector"
+	world_director.city_builder = city_builder
+	world_director.env_controller = env_controller
+	world_director.player_car = player_car
+	world_director.player_character = player_character
+	world_director.interaction_ui = npc_interaction_ui
+	add_child(world_director)
+	world_director.build_living_city()
+
 	hud = DrivingHUD.new()
 	hud.name = "DrivingHUD"
 	hud.player_car = player_car
@@ -145,6 +161,7 @@ func _build_world_and_systems() -> void:
 	hud.traffic_manager = traffic_manager
 	hud.delivery_manager = delivery_manager
 	hud.env_controller = env_controller
+	hud.world_director = world_director
 	hud.parked_world_nodes = _parked_world_nodes
 	add_child(hud)
 
@@ -244,6 +261,32 @@ func _connect_signals() -> void:
 		if mode == AppMode.ON_FOOT:
 			player_character.controls_enabled = true
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	)
+
+	# Living City World Director & Dynamic NPC Dialogue signals
+	world_director.toast_requested.connect(func(msg: String, dur: float, col: Color):
+		hud.show_toast(msg, dur, col)
+	)
+	world_director.sound_requested.connect(func(freq: float, dur: float):
+		car_audio.play_ui_tone(freq, dur)
+	)
+	world_director.police_heat_requested.connect(func(amt: int):
+		police_manager.add_heat(amt)
+	)
+	npc_interaction_ui.choice_selected.connect(func(act_id: String, payload: Dictionary):
+		world_director.handle_choice(act_id, payload)
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif mode == AppMode.DRIVING:
+			player_car.controls_enabled = true
+	)
+	npc_interaction_ui.closed.connect(func():
+		if mode == AppMode.ON_FOOT:
+			player_character.controls_enabled = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif mode == AppMode.DRIVING:
+			player_car.controls_enabled = true
 	)
 	delivery_manager.delivery_started.connect(func(tname: String, tlim: float):
 		hud.show_toast("LIEFERAUFTRAG: %s (%.0fs) — Folge dem goldenen Marker!" % [tname, tlim], 4.2, Color(1.0, 0.82, 0.28))
@@ -592,12 +635,16 @@ func _try_repair_at_workshop() -> bool:
 	if player_car.car_health >= 99.5:
 		hud.show_toast("Fahrzeug ist bereits in perfektem Zustand (100%)!", 2.0, UITheme.COL_CYAN)
 		return true
-	var cost := mini(GameState.money, player_car.get_repair_cost())
+	var base_cost := player_car.get_repair_cost()
+	var disc := NPCMemory.get_mechanic_discount()
+	var discounted := int(round(float(base_cost) * (1.0 - disc)))
+	var cost := mini(GameState.money, discounted)
 	if cost > 0:
 		GameState.add_reward(-cost, 0)
 	player_car.repair_vehicle()
 	car_audio.play_repair_sound()
-	var cost_txt := "-$%s" % DrivingHUD._format_int(cost) if cost > 0 else "GRATIS"
+	var disc_txt := (" (Tarik -%d%%)" % int(round(disc * 100.0))) if disc > 0.0 else ""
+	var cost_txt := "-$%s%s" % [DrivingHUD._format_int(cost), disc_txt] if cost > 0 else "GRATIS"
 	hud.show_toast("WERKSTATT: FAHRZEUG VOLLSTAENDIG REPARIERT (100%%)  %s" % cost_txt, 3.2, UITheme.COL_GREEN)
 	return true
 
@@ -652,12 +699,18 @@ func _reset_player_car() -> void:
 func _on_home_sleep_midpoint(hours: int) -> void:
 	if not env_controller:
 		return
-	var new_hour := fposmod(env_controller.time_of_day + float(hours), 24.0)
+	var raw_h := env_controller.time_of_day + float(hours)
+	var days_passed := int(floor(raw_h / 24.0))
+	if days_passed > 0:
+		GameState.advance_day(days_passed)
+	var new_hour := fposmod(raw_h, 24.0)
 	env_controller.set_time_of_day(new_hour, true)
 	# When sleeping >= 3 hours with auto weather active, naturally refresh weather for the new part of day!
 	if hours >= 3 and env_controller.dynamic_weather_enabled:
 		var w_pool: Array[String] = ["clear", "partly_cloudy", "partly_cloudy", "foggy", "rain"]
 		env_controller.set_weather(w_pool[randi() % w_pool.size()], true)
+	if world_director:
+		world_director.force_refresh_schedules()
 	GameState.save_game()
 
 	# Place player refreshed beside the bed inside their house facing the open front door!
@@ -699,6 +752,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				player_character.controls_enabled = true
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
+		if npc_interaction_ui and npc_interaction_ui.is_open:
+			npc_interaction_ui.close_dialogue()
+			npc_interaction_ui.closed.emit()
+			return
 		if mode == AppMode.DRIVING or mode == AppMode.ON_FOOT:
 			_resume_mode = mode
 			mode = AppMode.PAUSED
@@ -719,7 +776,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if mode == AppMode.ON_FOOT:
-		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)):
+		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)) or (npc_interaction_ui and npc_interaction_ui.is_open):
 			return
 		if event.is_action_pressed("exit_enter_car"):
 			_try_reenter_car()
@@ -732,6 +789,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				car_audio.play_ui_tone(780.0, 0.08)
 				hud.show_toast("SCHEINWERFER: %s" % hstatus, 1.8, UITheme.COL_CYAN)
 		elif event.is_action_pressed("interact"):
+			var near_citizen := world_director.get_nearest_interactable_npc(player_character.global_position, 4.6) if world_director else {}
 			if city_builder.player_home and city_builder.player_home.is_player_inside(player_character.global_position):
 				_open_home_sleep_menu()
 			elif city_builder.asian_restaurant and player_character.global_position.distance_to(city_builder.asian_restaurant.get_owner_world_pos()) <= 4.0:
@@ -739,6 +797,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				player_character.velocity = Vector3.ZERO
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				dialogue_ui.open_owner_dialogue(GameState.restaurant_job_accepted, delivery_manager.target_name if delivery_manager.delivery_active else "")
+			elif not near_citizen.is_empty():
+				player_character.controls_enabled = false
+				player_character.velocity = Vector3.ZERO
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				world_director.open_npc_conversation(near_citizen["entry"])
 			else:
 				_try_repair_at_workshop()
 		elif event.is_action_pressed("open_garage"):
@@ -754,6 +817,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if mode != AppMode.DRIVING:
+		return
+	if npc_interaction_ui and npc_interaction_ui.is_open:
 		return
 
 	if event.is_action_pressed("exit_enter_car"):
@@ -795,7 +860,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			UITheme.COL_PINK if police_manager.pursuit_active else UITheme.COL_CYAN
 		)
 	elif event.is_action_pressed("interact") and not race_manager.race_active:
-		if not _try_repair_at_workshop():
+		var near_car_npc := world_director.get_nearest_interactable_npc(player_car.global_position, 8.2) if (world_director and player_car.speed_kmh < 22.0) else {}
+		if not near_car_npc.is_empty():
+			player_car.controls_enabled = false
+			player_car.linear_velocity *= 0.1
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			world_director.open_npc_conversation(near_car_npc["entry"])
+		elif not _try_repair_at_workshop():
 			var nearby := race_manager.get_nearby_world_race()
 			if not nearby.is_empty():
 				race_manager.start_race(str(nearby["id"]))
@@ -809,7 +880,7 @@ func _process(delta: float) -> void:
 		return
 
 	if mode == AppMode.ON_FOOT:
-		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)):
+		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)) or (npc_interaction_ui and npc_interaction_ui.is_open):
 			hud.set_action_prompt("")
 			return
 
@@ -817,7 +888,8 @@ func _process(delta: float) -> void:
 		var inside_home := city_builder.player_home != null and city_builder.player_home.is_player_inside(player_character.global_position)
 		if rain_system:
 			var inside_rest := city_builder.asian_restaurant != null and player_character.global_position.distance_to(city_builder.asian_restaurant.global_position) < 5.5
-			rain_system.is_indoors = inside_home or inside_rest
+			var inside_venue := city_builder.walkable_venues != null and city_builder.walkable_venues.is_player_inside_any(player_character.global_position)
+			rain_system.is_indoors = inside_home or inside_rest or inside_venue
 		if inside_home and not _was_inside_home:
 			_was_inside_home = true
 			_open_home_sleep_menu()
@@ -829,6 +901,7 @@ func _process(delta: float) -> void:
 		var dist_to_car := player_character.global_position.distance_to(player_car.global_position)
 		car_audio.on_foot_distance_attenuation = clampf(1.0 - (dist_to_car / 26.0), 0.18, 1.0)
 		var near_owner := city_builder.asian_restaurant != null and player_character.global_position.distance_to(city_builder.asian_restaurant.get_owner_world_pos()) <= 4.0
+		var near_citizen := world_director.get_nearest_interactable_npc(player_character.global_position, 4.6) if world_director else {}
 		var near_peugeot := city_builder.asian_restaurant != null and city_builder.asian_restaurant.parked_peugeot != null and city_builder.asian_restaurant.parked_peugeot.visible and player_character.global_position.distance_to(city_builder.asian_restaurant.get_parked_peugeot_world_pos()) <= 4.6
 		var near_parked := _find_nearest_parked_world_vehicle(player_character.global_position, 4.8)
 		var ws := city_builder.get_nearest_workshop(player_car.global_position)
@@ -838,6 +911,11 @@ func _process(delta: float) -> void:
 			hud.set_action_prompt("[E] SCHLAFEN & ZEIT VORSPULEN (DEIN ZUHAUSE)", Color(1.0, 0.86, 0.48))
 		elif near_owner:
 			hud.set_action_prompt("[E] MIT SOO-JIN SPRECHEN (SEOUL LOTUS)", Color(1.0, 0.84, 0.40))
+		elif not near_citizen.is_empty():
+			var cdef: Dictionary = near_citizen["entry"]["def"]
+			var cact: LivingNPCActor = near_citizen["actor"]
+			var ev_txt := (" · " + cact.active_event_badge) if cact.active_event_badge != "" else (" (" + str(cdef["role"]) + ")")
+			hud.set_action_prompt("[E] MIT %s SPRECHEN%s" % [str(cdef["name"]).to_upper(), ev_txt.to_upper()], cact.active_event_color if cact.active_event_badge != "" else UITheme.COL_CYAN)
 		elif near_peugeot:
 			if GameState.peugeot_unlocked:
 				hud.set_action_prompt("[F] IN PEUGEOT 106 EINSTEIGEN", UITheme.COL_GREEN)
@@ -859,10 +937,18 @@ func _process(delta: float) -> void:
 
 	if mode != AppMode.DRIVING:
 		return
+	if npc_interaction_ui and npc_interaction_ui.is_open:
+		return
 
-	# Check Repair Workshop Proximity Prompt
+	# Check Roadside Living City NPC / Event Prompt OR Repair Workshop Proximity Prompt
+	var near_car_npc := world_director.get_nearest_interactable_npc(player_car.global_position, 8.2) if (world_director and not race_manager.race_active and player_car.speed_kmh < 22.0) else {}
 	var ws_drive := city_builder.get_nearest_workshop(player_car.global_position)
-	if not race_manager.race_active and not ws_drive.is_empty() and float(ws_drive["dist"]) <= float(ws_drive["radius"]):
+	if not near_car_npc.is_empty():
+		var cdef: Dictionary = near_car_npc["entry"]["def"]
+		var cact: LivingNPCActor = near_car_npc["actor"]
+		var ev_txt := (" · " + cact.active_event_badge) if cact.active_event_badge != "" else (" (" + str(cdef["role"]) + ")")
+		hud.set_action_prompt("[E] %s ANSPRECHEN%s" % [str(cdef["name"]).to_upper(), ev_txt.to_upper()], cact.active_event_color if cact.active_event_badge != "" else UITheme.COL_CYAN)
+	elif not race_manager.race_active and not ws_drive.is_empty() and float(ws_drive["dist"]) <= float(ws_drive["radius"]):
 		if player_car.car_health < 99.5:
 			var cost := mini(GameState.money, player_car.get_repair_cost())
 			hud.set_action_prompt("[E] %s — REPARIEREN ($%s)" % [str(ws_drive["name"]), DrivingHUD._format_int(cost)], UITheme.COL_GREEN)

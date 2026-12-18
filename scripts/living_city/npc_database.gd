@@ -1,0 +1,273 @@
+class_name NPCDatabase
+extends RefCounted
+## Living City Citizen Roster & Daily-Life Schedule Definitions.
+## 14 persistent, named citizens across all roles (Mechanic, Car Dealer, Parts Trader,
+## Street Racers / Rivals, Car Enthusiasts, Businesspeople, Tourists, Police, Delivery,
+## Locals & Regulars) with 24h weekday/weekend & weather-aware schedules spanning both
+## Altstadt and the expanded modern Suedstadt!
+
+const WEEKDAY_NAMES: Array[String] = [
+	"Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"
+]
+const WEEKDAY_SHORT: Array[String] = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"]
+
+# Named outdoor & indoor town anchors across Altstadt & Suedstadt
+const PLACES: Dictionary = {
+	"marktplatz":        {"label": "Marktplatz-Brunnen",       "pos": Vector3(-16.0, 0.04, 18.0),    "indoors": false},
+	"lindenallee":       {"label": "Lindenallee",              "pos": Vector3(16.0, 0.04, 92.0),     "indoors": false},
+	"meisterwerkstatt":  {"label": "Meisterwerkstatt Suedtor", "pos": Vector3(23.0, 0.04, 108.0),    "indoors": false},
+	"seoul_lotus":       {"label": "Seoul Lotus Restaurant",   "pos": Vector3(-17.2, 0.18, 76.2),    "indoors": true},
+	"cafe_lindenhof":    {"label": "Cafe Lindenhof",           "pos": Vector3(23.5, 0.18, 48.0),     "indoors": true},
+	"tuning_lounge":     {"label": "Midnight Tuning Lounge",   "pos": Vector3(-124.0, 0.18, 92.0),   "indoors": true},
+	"weinmarkt":         {"label": "Weinmarkt",                "pos": Vector3(-142.0, 0.04, 46.0),   "indoors": false},
+	"alte_muehle":       {"label": "Alte Muehle Car-Meet-Hof", "pos": Vector3(128.0, 0.04, 126.0),   "indoors": false},
+	"kirchplatz":        {"label": "Kirchplatz",               "pos": Vector3(-24.0, 0.04, -148.0),  "indoors": false},
+	"skyline_plaza":     {"label": "Suedstadt Skyline-Platz",  "pos": Vector3(-24.0, 0.04, 1605.0),  "indoors": false},
+	"skyline_bar":       {"label": "Skyline Bar & Lounge",     "pos": Vector3(44.0, 0.18, 1580.0),   "indoors": true},
+	"skyline_galerie":   {"label": "Skyline Auto-Galerie",     "pos": Vector3(-144.0, 0.18, 1580.0), "indoors": true},
+	"skyline_service":   {"label": "Skyline Motorsport",       "pos": Vector3(-148.0, 0.04, 1648.0), "indoors": false},
+	"suedhafen":         {"label": "Suedhafen Promenade",      "pos": Vector3(18.0, 0.04, 1924.0),   "indoors": false},
+	"nordtor_sued":      {"label": "Suedstadt Nordtor",        "pos": Vector3(-16.0, 0.04, 1252.0),  "indoors": false},
+}
+
+
+static func get_all_citizens() -> Array[Dictionary]:
+	return [
+		{
+			"id": "tarik_mechanic",
+			"name": "Tarik Kaya",
+			"role": "Mechaniker",
+			"role_id": "mechanic",
+			"trait": "hilfsbereit",
+			"jacket": Color(0.14, 0.34, 0.56), "pants": Color(0.14, 0.16, 0.20), "skin": Color(0.78, 0.60, 0.46), "hair": Color(0.10, 0.09, 0.08),
+			"shelter": "tuning_lounge",
+			"schedule": {"morning": "meisterwerkstatt", "midday": "meisterwerkstatt", "afternoon": "tuning_lounge", "evening": "skyline_bar", "night": "tuning_lounge"},
+			"weekend_evening": "alte_muehle",
+		},
+		{
+			"id": "marco_dealer",
+			"name": "Marco Bellini",
+			"role": "Autoverkaeufer",
+			"role_id": "car_dealer",
+			"trait": "geschaeftstuechtig",
+			"jacket": Color(0.22, 0.18, 0.26), "pants": Color(0.10, 0.10, 0.13), "skin": Color(0.84, 0.67, 0.54), "hair": Color(0.14, 0.11, 0.09),
+			"shelter": "skyline_galerie",
+			"schedule": {"morning": "cafe_lindenhof", "midday": "skyline_galerie", "afternoon": "skyline_galerie", "evening": "skyline_bar", "night": "skyline_galerie"},
+			"weekend_evening": "skyline_plaza",
+		},
+		{
+			"id": "viktor_trader",
+			"name": "Viktor Novak",
+			"role": "Teile-Haendler",
+			"role_id": "parts_trader",
+			"trait": "geheimnisvoll",
+			"jacket": Color(0.12, 0.13, 0.16), "pants": Color(0.15, 0.14, 0.18), "skin": Color(0.82, 0.68, 0.58), "hair": Color(0.22, 0.20, 0.19),
+			"shelter": "tuning_lounge",
+			"schedule": {"morning": "tuning_lounge", "midday": "tuning_lounge", "afternoon": "weinmarkt", "evening": "tuning_lounge", "night": "alte_muehle"},
+			"weekend_evening": "skyline_plaza",
+		},
+		{
+			"id": "kenji_racer",
+			"name": "Kenji Sato",
+			"role": "Strassenrennfahrer",
+			"role_id": "street_racer",
+			"trait": "ehrgeizig",
+			"jacket": Color(0.82, 0.12, 0.22), "pants": Color(0.11, 0.12, 0.15), "skin": Color(0.86, 0.72, 0.58), "hair": Color(0.08, 0.08, 0.10),
+			"shelter": "skyline_bar",
+			"schedule": {"morning": "cafe_lindenhof", "midday": "tuning_lounge", "afternoon": "skyline_plaza", "evening": "alte_muehle", "night": "skyline_plaza"},
+			"weekend_evening": "skyline_plaza",
+		},
+		{
+			"id": "lena_enthusiast",
+			"name": "Lena Hoffmann",
+			"role": "Autoliebhaberin",
+			"role_id": "car_enthusiast",
+			"trait": "begeistert",
+			"jacket": Color(0.10, 0.58, 0.54), "pants": Color(0.16, 0.18, 0.24), "skin": Color(0.88, 0.73, 0.62), "hair": Color(0.54, 0.34, 0.18),
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "cafe_lindenhof", "midday": "skyline_galerie", "afternoon": "alte_muehle", "evening": "alte_muehle", "night": "skyline_bar"},
+			"weekend_evening": "alte_muehle",
+		},
+		{
+			"id": "rico_drifter",
+			"name": "Rico Morales",
+			"role": "Drift-Rivale",
+			"role_id": "street_racer",
+			"trait": "provokant",
+			"jacket": Color(0.46, 0.16, 0.68), "pants": Color(0.12, 0.12, 0.14), "skin": Color(0.74, 0.55, 0.42), "hair": Color(0.09, 0.08, 0.08),
+			"shelter": "tuning_lounge",
+			"schedule": {"morning": "seoul_lotus", "midday": "skyline_service", "afternoon": "suedhafen", "evening": "skyline_plaza", "night": "alte_muehle"},
+			"weekend_evening": "alte_muehle",
+		},
+		{
+			"id": "stefan_business",
+			"name": "Stefan Weber",
+			"role": "Geschaeftsmann",
+			"role_id": "business",
+			"trait": "gestresst",
+			"jacket": Color(0.14, 0.18, 0.28), "pants": Color(0.12, 0.14, 0.20), "skin": Color(0.86, 0.72, 0.62), "hair": Color(0.32, 0.28, 0.24),
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "cafe_lindenhof", "midday": "skyline_plaza", "afternoon": "skyline_plaza", "evening": "skyline_bar", "night": "skyline_bar"},
+			"weekend_evening": "seoul_lotus",
+		},
+		{
+			"id": "chloe_tourist",
+			"name": "Chloe Moreau",
+			"role": "Touristin",
+			"role_id": "tourist",
+			"trait": "neugierig",
+			"jacket": Color(0.86, 0.56, 0.24), "pants": Color(0.22, 0.30, 0.44), "skin": Color(0.90, 0.76, 0.66), "hair": Color(0.62, 0.44, 0.24),
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "marktplatz", "midday": "cafe_lindenhof", "afternoon": "skyline_plaza", "evening": "seoul_lotus", "night": "skyline_bar"},
+			"weekend_evening": "marktplatz",
+		},
+		{
+			"id": "hanna_local",
+			"name": "Hanna Lindner",
+			"role": "Anwohnerin",
+			"role_id": "resident",
+			"trait": "freundlich",
+			"jacket": Color(0.28, 0.48, 0.34), "pants": Color(0.20, 0.20, 0.24), "skin": Color(0.88, 0.74, 0.64), "hair": Color(0.38, 0.24, 0.14),
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "cafe_lindenhof", "midday": "marktplatz", "afternoon": "lindenallee", "evening": "seoul_lotus", "night": "lindenallee"},
+			"weekend_evening": "cafe_lindenhof",
+		},
+		{
+			"id": "brenner_police",
+			"name": "Kommissar Brenner",
+			"role": "Polizist",
+			"role_id": "police",
+			"trait": "pflichtbewusst",
+			"jacket": Color(0.08, 0.16, 0.36), "pants": Color(0.07, 0.10, 0.20), "skin": Color(0.84, 0.68, 0.58), "hair": Color(0.24, 0.22, 0.20),
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "marktplatz", "midday": "nordtor_sued", "afternoon": "lindenallee", "evening": "skyline_plaza", "night": "nordtor_sued"},
+			"weekend_evening": "skyline_plaza",
+		},
+		{
+			"id": "mika_courier",
+			"name": "Mika Park",
+			"role": "Lieferfahrer",
+			"role_id": "delivery",
+			"trait": "entspannt",
+			"jacket": Color(0.88, 0.32, 0.18), "pants": Color(0.16, 0.17, 0.20), "skin": Color(0.85, 0.71, 0.57), "hair": Color(0.08, 0.08, 0.10),
+			"shelter": "seoul_lotus",
+			"schedule": {"morning": "seoul_lotus", "midday": "lindenallee", "afternoon": "seoul_lotus", "evening": "seoul_lotus", "night": "skyline_bar"},
+			"weekend_evening": "seoul_lotus",
+		},
+		{
+			"id": "svenja_regular",
+			"name": "Svenja Brandt",
+			"role": "Stammkundin",
+			"role_id": "regular",
+			"trait": "gespraechig",
+			"jacket": Color(0.68, 0.22, 0.42), "pants": Color(0.16, 0.16, 0.20), "skin": Color(0.89, 0.75, 0.65), "hair": Color(0.22, 0.14, 0.10),
+			"shelter": "seoul_lotus",
+			"schedule": {"morning": "cafe_lindenhof", "midday": "seoul_lotus", "afternoon": "weinmarkt", "evening": "skyline_bar", "night": "seoul_lotus"},
+			"weekend_evening": "skyline_bar",
+		},
+		{
+			"id": "nadia_architect",
+			"name": "Nadia Al-Mansoor",
+			"role": "Stadtplanerin",
+			"role_id": "business",
+			"trait": "visionaer",
+			"jacket": Color(0.76, 0.74, 0.70), "pants": Color(0.16, 0.18, 0.22), "skin": Color(0.76, 0.58, 0.45), "hair": Color(0.10, 0.08, 0.08),
+			"shelter": "skyline_galerie",
+			"schedule": {"morning": "skyline_plaza", "midday": "skyline_galerie", "afternoon": "suedhafen", "evening": "skyline_bar", "night": "skyline_bar"},
+			"weekend_evening": "skyline_bar",
+		},
+		{
+			"id": "heinrich_local",
+			"name": "Opa Heinrich",
+			"role": "Oldtimer-Fan",
+			"role_id": "regular",
+			"trait": "warmherzig",
+			"jacket": Color(0.42, 0.34, 0.24), "pants": Color(0.22, 0.20, 0.18), "skin": Color(0.86, 0.72, 0.62), "hair": Color(0.82, 0.82, 0.84),
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "marktplatz", "midday": "cafe_lindenhof", "afternoon": "meisterwerkstatt", "evening": "cafe_lindenhof", "night": "cafe_lindenhof"},
+			"weekend_evening": "marktplatz",
+		},
+	]
+
+
+static func get_time_slot(hour: float) -> String:
+	var h := fposmod(hour, 24.0)
+	if h >= 6.0 and h < 11.0:
+		return "morning"
+	elif h >= 11.0 and h < 14.5:
+		return "midday"
+	elif h >= 14.5 and h < 18.5:
+		return "afternoon"
+	elif h >= 18.5 and h < 22.5:
+		return "evening"
+	return "night"
+
+
+static func resolve_schedule(npc_def: Dictionary, hour: float, weekday_idx: int, weather_id: String, venues_ref: WalkableVenues, slot_offset: int) -> Dictionary:
+	var slot := get_time_slot(hour)
+	var is_weekend := (weekday_idx >= 5)
+	var sched: Dictionary = npc_def["schedule"]
+	var place_id: String = str(sched.get(slot, "marktplatz"))
+	if is_weekend and (slot == "evening" or slot == "afternoon") and npc_def.has("weekend_evening"):
+		place_id = str(npc_def["weekend_evening"])
+
+	var pinfo: Dictionary = PLACES.get(place_id, PLACES["marktplatz"])
+	var is_indoors: bool = bool(pinfo["indoors"])
+	var raining := (weather_id == "rain" or weather_id == "storm")
+	var activity := _activity_for(str(npc_def["role_id"]), slot, is_indoors, raining)
+
+	# Rain/storm shelter reaction: non-police/non-racer outdoor citizens move indoors into nearby cafes/bars/lounges!
+	if raining and not is_indoors and str(npc_def["role_id"]) != "police":
+		var sh_id: String = str(npc_def.get("shelter", "cafe_lindenhof"))
+		if PLACES.has(sh_id):
+			place_id = sh_id
+			pinfo = PLACES[place_id]
+			is_indoors = bool(pinfo["indoors"])
+			activity = "wartet im Trockenen ab (Regen)"
+
+	var base_pos: Vector3 = pinfo["pos"]
+	if venues_ref and venues_ref.venues.has(place_id):
+		var vspots: Array = venues_ref.venues[place_id]["spots"]
+		if not vspots.is_empty():
+			base_pos = vspots[slot_offset % vspots.size()]
+	elif not is_indoors:
+		var ang := float(slot_offset) * 1.45
+		base_pos += Vector3(cos(ang) * 2.4, 0.0, sin(ang) * 2.4)
+	else:
+		# Seoul Lotus interior spread
+		var ang_i := float(slot_offset) * 1.8
+		base_pos += Vector3(cos(ang_i) * 1.5, 0.0, sin(ang_i) * 1.3)
+
+	return {
+		"place_id": place_id,
+		"place_label": str(pinfo["label"]),
+		"pos": base_pos,
+		"indoors": is_indoors,
+		"activity": activity,
+	}
+
+
+static func _activity_for(role_id: String, slot: String, indoors: bool, raining: bool) -> String:
+	if raining and indoors:
+		return "trinkt etwas Warmes im Trockenen"
+	match role_id:
+		"mechanic":
+			return "schraubt an Motoren" if (slot == "morning" or slot == "midday") else ("fachsimpelt ueber Tuning" if indoors else "macht Feierabend")
+		"car_dealer":
+			return "trinkt Morgen-Espresso" if slot == "morning" else ("praesentiert Fahrzeuge" if indoors else "knuepft Kontakte")
+		"parts_trader":
+			return "sortiert seltene Tuningteile" if indoors else "haelt Ausschau nach Kaeufern"
+		"street_racer":
+			return "wartet auf spontane Rennen" if (slot == "evening" or slot == "night") else "checkt sein Setup"
+		"car_enthusiast":
+			return "organisiert ein Car Meet" if (slot == "afternoon" or slot == "evening") else "bewundert Autos"
+		"police":
+			return "ueberwacht den Verkehr"
+		"delivery":
+			return "wartet auf naechste Tour" if indoors else "macht kurze Lieferpause"
+		"business":
+			return "auf dem Weg ins Buero" if slot == "morning" else ("entspannt nach Feierabend" if (slot == "evening" or slot == "night") else "im Geschaeftstermin")
+		"tourist":
+			return "fotografiert die Skyline & Altstadt"
+		_:
+			return "geniesst die Atmosphaere"

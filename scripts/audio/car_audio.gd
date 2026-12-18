@@ -155,6 +155,9 @@ var _turbo_player: AudioStreamPlayer
 var _screech_player: AudioStreamPlayer
 var _nitro_player: AudioStreamPlayer
 var _siren_player: AudioStreamPlayer
+var _rain_amb_player: AudioStreamPlayer
+var _prev_grounded: int = 4
+var _thump_stream: AudioStreamWAV
 var _flutter_player: AudioStreamPlayer
 var _crackle_player: AudioStreamPlayer
 var _crackle_fade: float = 0.0
@@ -167,7 +170,10 @@ var _shift_soft_stream: AudioStreamWAV
 var _shift_bang_streams: Array[AudioStreamWAV] = []
 var _crackle_streams: Array[AudioStreamWAV] = []
 var _blip_stream: AudioStreamWAV
-var _crash_stream: AudioStreamWAV
+var _crash_light_stream: AudioStreamWAV
+var _crash_medium_stream: AudioStreamWAV
+var _crash_heavy_stream: AudioStreamWAV
+var _crash_cooldown: float = 0.0
 var _repair_stream: AudioStreamWAV
 var _thunder_stream: AudioStreamWAV
 var _thunder_player: AudioStreamPlayer
@@ -175,10 +181,14 @@ var _thunder_player: AudioStreamPlayer
 # Live DSP Bus effects
 var _engine_bus_name: String = "EngineBus"
 var _exhaust_bus_name: String = "ExhaustFXBus"
+var _engine_bus_idx: int = -1
+var _exhaust_bus_idx: int = -1
 var _engine_lp: AudioEffectLowPassFilter
 var _engine_drive: AudioEffectDistortion
 var _engine_reverb: AudioEffectReverb
+var _engine_comp: AudioEffectCompressor
 var _fx_reverb: AudioEffectReverb
+var _fx_comp: AudioEffectCompressor
 
 # Dynamic acoustic state
 var _prev_throttle: float = 0.0
@@ -194,6 +204,7 @@ var _throttle_hold_time: float = 0.0
 var _roof_check_counter: int = 0
 var _roof_overhead: bool = false
 var current_tunnel_reverb: float = 0.0
+var current_tunnel_factor: float = 0.0
 var last_shift_was_nitro_bang: bool = false
 
 
@@ -201,13 +212,16 @@ func _ready() -> void:
 	_setup_audio_buses()
 	_load_engine_and_exhaust_assets()
 
-	_turbo_player = _make_loop_player(_gen_turbo_whine_loop(), _engine_bus_name)
-	_screech_player = _make_loop_player(_gen_screech_loop(), "Master")
-	_nitro_player = _make_loop_player(_gen_nitro_loop(), _exhaust_bus_name)
-	_siren_player = _make_loop_player(_gen_siren_loop(), "Master")
+	# Keep transient loop players STOPPED until actually active (ZERO background noise floor!)
+	_turbo_player = _make_loop_player(_gen_turbo_whine_loop(), _engine_bus_name, false)
+	_screech_player = _make_loop_player(_gen_screech_loop(), "Master", false)
+	_nitro_player = _make_loop_player(_gen_nitro_loop(), _exhaust_bus_name, false)
+	_siren_player = _make_loop_player(_gen_siren_loop(), "Master", false)
 
 	_blip_stream = _gen_ui_blip(880.0, 0.12)
-	_crash_stream = _gen_crash_impact_wav()
+	_crash_light_stream = _gen_crash_tier_wav(0)
+	_crash_medium_stream = _gen_crash_tier_wav(1)
+	_crash_heavy_stream = _gen_crash_tier_wav(2)
 	_repair_stream = _gen_repair_wrench_wav()
 	_thunder_stream = _gen_thunder_wav()
 	_thunder_player = AudioStreamPlayer.new()
@@ -234,30 +248,32 @@ func _setup_audio_buses() -> void:
 
 		_engine_lp = AudioEffectLowPassFilter.new()
 		_engine_lp.cutoff_hz = 2400.0
-		_engine_lp.resonance = 0.56
+		_engine_lp.resonance = 0.54
 		AudioServer.add_bus_effect(eng_idx, _engine_lp)
 
 		_engine_drive = AudioEffectDistortion.new()
 		_engine_drive.mode = AudioEffectDistortion.MODE_OVERDRIVE
-		_engine_drive.drive = 0.12
-		_engine_drive.post_gain = 1.2
+		_engine_drive.drive = 0.08
+		_engine_drive.post_gain = 0.0
 		AudioServer.add_bus_effect(eng_idx, _engine_drive)
 
 		_engine_reverb = AudioEffectReverb.new()
-		_engine_reverb.room_size = 0.34
-		_engine_reverb.damping = 0.65
-		_engine_reverb.predelay_msec = 24.0
+		_engine_reverb.room_size = 0.30
+		_engine_reverb.damping = 0.68
+		_engine_reverb.predelay_msec = 26.0
+		_engine_reverb.hipass = 0.08
 		_engine_reverb.spread = 1.0
-		_engine_reverb.wet = 0.06
-		_engine_reverb.dry = 0.96
+		_engine_reverb.wet = 0.04
+		_engine_reverb.dry = 1.0
 		AudioServer.add_bus_effect(eng_idx, _engine_reverb)
 
-		var comp := AudioEffectCompressor.new()
-		comp.threshold = -9.0
-		comp.ratio = 3.2
-		comp.attack_us = 1200.0
-		comp.release_ms = 90.0
-		AudioServer.add_bus_effect(eng_idx, comp)
+		_engine_comp = AudioEffectCompressor.new()
+		_engine_comp.threshold = -3.5
+		_engine_comp.ratio = 2.2
+		_engine_comp.attack_us = 2500.0
+		_engine_comp.release_ms = 110.0
+		AudioServer.add_bus_effect(eng_idx, _engine_comp)
+	_engine_bus_idx = eng_idx
 
 	var fx_idx := AudioServer.get_bus_index(_exhaust_bus_name)
 	if fx_idx == -1:
@@ -267,20 +283,22 @@ func _setup_audio_buses() -> void:
 		AudioServer.set_bus_send(fx_idx, "Master")
 
 		_fx_reverb = AudioEffectReverb.new()
-		_fx_reverb.room_size = 0.38
-		_fx_reverb.damping = 0.58
-		_fx_reverb.predelay_msec = 26.0
+		_fx_reverb.room_size = 0.34
+		_fx_reverb.damping = 0.60
+		_fx_reverb.predelay_msec = 28.0
+		_fx_reverb.hipass = 0.08
 		_fx_reverb.spread = 1.0
-		_fx_reverb.wet = 0.10
-		_fx_reverb.dry = 0.96
+		_fx_reverb.wet = 0.06
+		_fx_reverb.dry = 1.0
 		AudioServer.add_bus_effect(fx_idx, _fx_reverb)
 
-		var fx_comp := AudioEffectCompressor.new()
-		fx_comp.threshold = -7.0
-		fx_comp.ratio = 3.5
-		fx_comp.attack_us = 600.0
-		fx_comp.release_ms = 85.0
-		AudioServer.add_bus_effect(fx_idx, fx_comp)
+		_fx_comp = AudioEffectCompressor.new()
+		_fx_comp.threshold = -2.5
+		_fx_comp.ratio = 2.4
+		_fx_comp.attack_us = 1200.0
+		_fx_comp.release_ms = 95.0
+		AudioServer.add_bus_effect(fx_idx, _fx_comp)
+	_exhaust_bus_idx = fx_idx
 
 
 func _load_looping_wav(path: String) -> AudioStreamWAV:
@@ -314,33 +332,33 @@ func _load_engine_and_exhaust_assets() -> void:
 		var wav := _load_looping_wav(p)
 		if wav == null:
 			wav = _gen_v8_fallback_loop()
-		_band_players.append(_make_loop_player(wav, _engine_bus_name))
+		_band_players.append(_make_loop_player(wav, _engine_bus_name, false))
 
 	_f8_band_players.clear()
 	for p in F8_BAND_PATHS:
 		var fwav := _load_looping_wav(p)
 		if fwav == null:
 			fwav = _gen_v8_fallback_loop()
-		_f8_band_players.append(_make_loop_player(fwav, _engine_bus_name))
+		_f8_band_players.append(_make_loop_player(fwav, _engine_bus_name, false))
 
 	_m4_band_players.clear()
 	for p in M4_BAND_PATHS:
 		var mwav := _load_looping_wav(p)
 		if mwav == null:
 			mwav = _gen_v8_fallback_loop()
-		_m4_band_players.append(_make_loop_player(mwav, _engine_bus_name))
+		_m4_band_players.append(_make_loop_player(mwav, _engine_bus_name, false))
 
 	_lambo_band_players.clear()
 	for p in LAMBO_BAND_PATHS:
 		var lwav := _load_looping_wav(p)
 		if lwav == null:
 			lwav = _gen_v8_fallback_loop()
-		_lambo_band_players.append(_make_loop_player(lwav, _engine_bus_name))
+		_lambo_band_players.append(_make_loop_player(lwav, _engine_bus_name, false))
 
 	var sub_wav := _load_looping_wav(SUB_EXHAUST_PATH)
 	if sub_wav == null:
 		sub_wav = _gen_v8_fallback_loop()
-	_sub_player = _make_loop_player(sub_wav, _engine_bus_name)
+	_sub_player = _make_loop_player(sub_wav, _engine_bus_name, false)
 
 	_shift_soft_stream = _load_oneshot_wav(SHIFT_SOFT_PATH)
 
@@ -365,15 +383,34 @@ func _load_engine_and_exhaust_assets() -> void:
 	_crackle_player.bus = _exhaust_bus_name
 	add_child(_crackle_player)
 
+	# Zero-noise discrete raindrop patter (stays STOPPED when dry! ZERO road/wind noise loops!)
+	_rain_amb_player = _make_loop_player(_gen_soft_rain_patter_loop(2.4), "Master", false)
+	_thump_stream = _gen_suspension_thump()
 
-func _make_loop_player(wav: AudioStreamWAV, bus_name: String = "Master") -> AudioStreamPlayer:
+
+func _make_loop_player(wav: AudioStreamWAV, bus_name: String = "Master", auto_start: bool = true) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = wav
 	p.bus = bus_name
 	p.volume_db = -80.0
 	add_child(p)
-	p.play()
+	if auto_start:
+		p.play()
 	return p
+
+
+func _set_loop_active(p: AudioStreamPlayer, gain: float, pitch: float) -> void:
+	if p == null:
+		return
+	if gain > 0.0008:
+		p.pitch_scale = pitch
+		p.volume_db = linear_to_db(gain)
+		if not p.playing:
+			p.play()
+	else:
+		if p.playing:
+			p.stop()
+		p.volume_db = -80.0
 
 
 func _get_current_profile() -> Dictionary:
@@ -412,10 +449,27 @@ func play_checkpoint_tone() -> void:
 
 
 func play_crash_impact(intensity: float = 1.0) -> void:
-	if _crash_stream == null:
+	if _crash_cooldown > 0.0:
 		return
-	var g := clampf(0.45 + intensity * 0.55, 0.45, 1.05)
-	_play_fx_stream(_crash_stream, g, randf_range(0.86, 1.08))
+	var clamped := clampf(intensity, 0.15, 1.25)
+	_crash_cooldown = 0.14
+	var strm: AudioStreamWAV
+	var g := 0.55
+	var pitch := 1.0
+	if clamped < 0.45:
+		strm = _crash_light_stream
+		g = lerpf(0.32, 0.56, clamped / 0.45)
+		pitch = randf_range(0.92, 1.12)
+	elif clamped < 0.78:
+		strm = _crash_medium_stream
+		g = lerpf(0.54, 0.78, (clamped - 0.45) / 0.33)
+		pitch = randf_range(0.88, 1.06)
+	else:
+		strm = _crash_heavy_stream
+		g = lerpf(0.74, 0.94, clampf((clamped - 0.78) / 0.42, 0.0, 1.0))
+		pitch = randf_range(0.84, 1.02)
+	if strm != null:
+		_play_fx_stream(strm, g, pitch)
 
 
 func play_repair_sound() -> void:
@@ -497,20 +551,23 @@ func _play_turbo_flutter(strength: float) -> void:
 
 
 func _update_tunnel_reverb(dt: float) -> void:
-	var target_wet := 0.06
-	var target_room := 0.34
-	var target_damp := 0.65
+	var target_wet := 0.04
+	var target_room := 0.30
+	var target_damp := 0.68
+	var target_tunnel := 0.0
 
 	if target_car:
-		# 1. Check exact registered city reverb zones (Neon Tunnel, Parking Garage, Showroom)
+		# 1. Check exact registered city reverb zones (Stadttor-Viadukt, 220m City-Tunnel, Garage)
 		var matched_zone: Dictionary = {}
 		if city_builder:
 			matched_zone = city_builder.get_reverb_zone_at(target_car.global_position)
 
 		if not matched_zone.is_empty():
-			target_wet = float(matched_zone["wet"])
-			target_room = float(matched_zone["room_size"])
-			target_damp = float(matched_zone["damping"])
+			target_wet = clampf(float(matched_zone["wet"]), 0.36, 0.58)
+			target_room = clampf(float(matched_zone["room_size"]), 0.62, 0.90)
+			target_damp = clampf(float(matched_zone["damping"]), 0.12, 0.36)
+			# Tunnels & vaulted stone viaducts amplify enclosed acoustics loudly (+4.8..+5.5 dB)!
+			target_tunnel = 1.0 if target_wet >= 0.48 else 0.55
 		else:
 			# 2. Automatic overhead roof raycast fallback (works under ANY canopy/overpass/tunnel!)
 			_roof_check_counter = (_roof_check_counter + 1) % 5
@@ -525,21 +582,33 @@ func _update_tunnel_reverb(dt: float) -> void:
 					var hit := space.intersect_ray(q)
 					_roof_overhead = not hit.is_empty()
 			if _roof_overhead:
-				target_wet = 0.46
-				target_room = 0.78
-				target_damp = 0.30
+				target_wet = 0.48
+				target_room = 0.82
+				target_damp = 0.16
+				target_tunnel = 0.85
 
-	var rate := 6.5 if target_wet > current_tunnel_reverb else 3.8
+	# Fast energetic attack when entering tunnel, lush echoing decay when bursting out!
+	var rate := 7.5 if target_wet > current_tunnel_reverb else 2.6
 	current_tunnel_reverb = lerpf(current_tunnel_reverb, target_wet, 1.0 - exp(-rate * dt))
+	var t_rate := 7.5 if target_tunnel > current_tunnel_factor else 3.2
+	current_tunnel_factor = lerpf(current_tunnel_factor, target_tunnel, 1.0 - exp(-t_rate * dt))
+
+	# Enclosed concrete tunnel acoustic amplification -> noticeably LOUDER & RICHER inside tunnels!
+	if _engine_bus_idx >= 0:
+		AudioServer.set_bus_volume_db(_engine_bus_idx, current_tunnel_factor * 4.8)
+	if _exhaust_bus_idx >= 0:
+		AudioServer.set_bus_volume_db(_exhaust_bus_idx, current_tunnel_factor * 5.2)
 
 	if _engine_reverb:
+		_engine_reverb.dry = 1.0 # Keep 100% direct engine punch so tunnels NEVER sound quieter/distant!
 		_engine_reverb.wet = current_tunnel_reverb
-		_engine_reverb.room_size = lerpf(_engine_reverb.room_size, target_room, 1.0 - exp(-5.0 * dt))
-		_engine_reverb.damping = lerpf(_engine_reverb.damping, target_damp, 1.0 - exp(-5.0 * dt))
+		_engine_reverb.room_size = lerpf(_engine_reverb.room_size, target_room, 1.0 - exp(-5.5 * dt))
+		_engine_reverb.damping = lerpf(_engine_reverb.damping, target_damp, 1.0 - exp(-5.5 * dt))
 	if _fx_reverb:
-		_fx_reverb.wet = clampf(current_tunnel_reverb * 1.05 + 0.05, 0.08, 0.68)
-		_fx_reverb.room_size = lerpf(_fx_reverb.room_size, minf(0.92, target_room + 0.04), 1.0 - exp(-5.0 * dt))
-		_fx_reverb.damping = lerpf(_fx_reverb.damping, maxf(0.18, target_damp - 0.04), 1.0 - exp(-5.0 * dt))
+		_fx_reverb.dry = 1.0
+		_fx_reverb.wet = clampf(current_tunnel_reverb * 1.12 + 0.04, 0.06, 0.64)
+		_fx_reverb.room_size = lerpf(_fx_reverb.room_size, minf(0.94, target_room + 0.04), 1.0 - exp(-5.5 * dt))
+		_fx_reverb.damping = lerpf(_fx_reverb.damping, maxf(0.10, target_damp - 0.04), 1.0 - exp(-5.5 * dt))
 
 
 func _process(delta: float) -> void:
@@ -554,6 +623,8 @@ func _process(delta: float) -> void:
 		_overrun_cooldown = maxf(0.0, _overrun_cooldown - dt)
 	if _flutter_cooldown > 0.0:
 		_flutter_cooldown = maxf(0.0, _flutter_cooldown - dt)
+	if _crash_cooldown > 0.0:
+		_crash_cooldown = maxf(0.0, _crash_cooldown - dt)
 
 	_update_tunnel_reverb(dt)
 
@@ -595,18 +666,21 @@ func _process(delta: float) -> void:
 		_smooth_load = lerpf(_smooth_load, target_load, 1.0 - exp(-load_rate * dt))
 
 		if _engine_lp:
-			var cutoff := lerpf(1750.0, 19000.0, clampf((_smooth_load - 0.22) / 0.85, 0.0, 1.0))
-			cutoff = maxf(cutoff, lerpf(1750.0, 8200.0, rpm_norm))
-			_engine_lp.cutoff_hz = cutoff
+			# Cleanly roll off >7.6 kHz recording hiss while preserving 100% of metallic supercar harmonics
+			# (and brighten concrete wall reflections cleanly inside tunnels!)
+			var cutoff := lerpf(1650.0, 7600.0, clampf((_smooth_load - 0.22) / 0.85, 0.0, 1.0))
+			cutoff = maxf(cutoff, lerpf(1650.0, 6200.0, rpm_norm))
+			cutoff += current_tunnel_factor * 1900.0
+			_engine_lp.cutoff_hz = clampf(cutoff, 1400.0, 9600.0)
 		if _engine_drive:
-			var max_drv: float = float(prof["drive_max"])
-			_engine_drive.drive = lerpf(0.05, max_drv, clampf(_smooth_load * (0.45 + 0.55 * rpm_norm), 0.0, 1.0))
+			var max_drv: float = minf(0.18, float(prof["drive_max"]))
+			_engine_drive.drive = lerpf(0.03, max_drv, clampf(_smooth_load * (0.45 + 0.55 * rpm_norm), 0.0, 1.0))
 
 		var target_shift_cut := 0.36 if _shift_cut_timer > 0.0 else 1.0
 		_smooth_shift_cut = lerpf(_smooth_shift_cut, target_shift_cut, 1.0 - exp(-42.0 * dt))
 		var shift_cut := _smooth_shift_cut
 
-		# 1. Exact-RPM phase-locked dedicated sound banks (Ferrari F8 Flat-Plane V8 / BMW M4 S55/S58 Inline-6!)
+		# 1. Exact-RPM phase-locked dedicated sound banks (Ferrari F8 / BMW M4 / Lamborghini)
 		var bank_id: String = str(prof.get("bank", "mech"))
 		var bank_mix: float = float(prof.get("bank_mix", 0.0))
 		var mech_mix: float = float(prof.get("mech_mix", 1.0))
@@ -616,7 +690,7 @@ func _process(delta: float) -> void:
 		_update_rpm_locked_bank(_m4_band_players, M4_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "m4" else 0.0, _smooth_load * shift_cut * eng_vol)
 		_update_rpm_locked_bank(_lambo_band_players, LAMBO_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "lambo" else 0.0, _smooth_load * shift_cut * eng_vol)
 
-		# 2. Equal-power 6-band real recorded multi-RPM engine crossfade (primary for GT-R, mechanical layer for F8 & M4!)
+		# 2. Equal-power 6-band real recorded multi-RPM engine crossfade (unused bands hard-stopped -> ZERO leak!)
 		var band_count := _band_players.size()
 		var scaled_pos := clampf(rpm_norm, 0.0, 1.0) * float(band_count - 1)
 		for i in range(band_count):
@@ -627,49 +701,58 @@ func _process(delta: float) -> void:
 				weight = weight * weight
 			var band_center := float(i) / float(maxi(1, band_count - 1))
 			var rel_pitch := pow(2.0, (rpm_norm - band_center) * 1.45) * lerpf(0.84, 1.16, band_center) * pitch_mult
-			_band_players[i].pitch_scale = clampf(rel_pitch, 0.45, 2.45)
 			var band_gain := weight * mech_mix * (0.58 * _smooth_load) * shift_cut * eng_vol
-			_band_players[i].volume_db = linear_to_db(maxf(0.0001, band_gain))
+			_set_loop_active(_band_players[i], band_gain, clampf(rel_pitch, 0.45, 2.45))
 
 		# Deep exhaust sub-growl layer
 		var sub_g: float = float(prof["sub_gain"]) * _smooth_load * lerpf(1.02, 0.62, rpm_norm) * shift_cut * eng_vol
-		_sub_player.pitch_scale = clampf(lerpf(0.68, 2.35, rpm_norm) * pitch_mult * 0.95, 0.45, 2.8)
-		_sub_player.volume_db = linear_to_db(maxf(0.0001, sub_g))
+		_set_loop_active(_sub_player, sub_g, clampf(lerpf(0.68, 2.35, rpm_norm) * pitch_mult * 0.95, 0.45, 2.8))
 
-		# Twin-turbo spool whine
+		# Twin-turbo spool whine (hard-stopped when off-boost!)
 		var turbo_base: float = float(prof["turbo_gain"])
 		var boost := clampf((rpm - 2800.0) / 5400.0, 0.0, 1.0) * throttle
 		var turbo_gain := boost * turbo_base * eng_vol * (1.35 if target_car.nitro_active else 1.0)
-		_turbo_player.pitch_scale = lerpf(0.75, 2.45, clampf(rpm_norm * 0.8 + throttle * 0.25, 0.0, 1.15))
-		_turbo_player.volume_db = linear_to_db(maxf(0.0001, turbo_gain))
+		_set_loop_active(_turbo_player, turbo_gain, lerpf(0.75, 2.45, clampf(rpm_norm * 0.8 + throttle * 0.25, 0.0, 1.15)))
 
-		# Tire screech on drift/slip
-		var slip := target_car.slip_intensity if target_car.speed_kmh > 20.0 else 0.0
-		var screech_gain := clampf((slip - 0.18) * 0.38, 0.0, 0.28) * sfx_vol
-		_screech_player.pitch_scale = lerpf(0.84, 1.28, slip)
-		_screech_player.volume_db = linear_to_db(maxf(0.0001, screech_gain))
+		# Clean harmonic tire squeal on drift/slip (ZERO white noise; hard-stopped when not sliding!)
+		var slip := target_car.slip_intensity if target_car.speed_kmh > 22.0 else 0.0
+		var screech_gain := clampf((slip - 0.22) * 0.34, 0.0, 0.24) * sfx_vol
+		_set_loop_active(_screech_player, screech_gain, lerpf(0.86, 1.24, slip))
 
-		# Nitro jet roar
-		var nitro_gain := (0.34 * sfx_vol) if target_car.nitro_active else 0.0001
-		_nitro_player.pitch_scale = 1.0 + rpm_norm * 0.40
-		_nitro_player.volume_db = linear_to_db(maxf(0.0001, nitro_gain))
+		# Nitro jet roar (hard-stopped unless Nitro is active!)
+		var nitro_gain := (0.32 * sfx_vol) if target_car.nitro_active else 0.0
+		_set_loop_active(_nitro_player, nitro_gain, 1.0 + rpm_norm * 0.40)
+
+		# Suspension landing thump when dropping onto tarmac
+		var spd := target_car.speed_kmh
+		var grounded := target_car.grounded_wheels >= 2
+		if _prev_grounded == 0 and grounded and spd > 18.0:
+			_play_fx_stream(_thump_stream, clampf(spd / 130.0, 0.35, 0.85), randf_range(0.92, 1.08))
+		_prev_grounded = target_car.grounded_wheels
 	else:
 		for bp in _band_players:
-			bp.volume_db = -80.0
+			_set_loop_active(bp, 0.0, 1.0)
 		for fp in _f8_band_players:
-			fp.volume_db = -80.0
+			_set_loop_active(fp, 0.0, 1.0)
 		for mp in _m4_band_players:
-			mp.volume_db = -80.0
+			_set_loop_active(mp, 0.0, 1.0)
 		for lp in _lambo_band_players:
-			lp.volume_db = -80.0
-		if _sub_player:
-			_sub_player.volume_db = -80.0
-		_turbo_player.volume_db = -80.0
-		_screech_player.volume_db = -80.0
-		_nitro_player.volume_db = -80.0
+			_set_loop_active(lp, 0.0, 1.0)
+		_set_loop_active(_sub_player, 0.0, 1.0)
+		_set_loop_active(_turbo_player, 0.0, 1.0)
+		_set_loop_active(_screech_player, 0.0, 1.0)
+		_set_loop_active(_nitro_player, 0.0, 1.0)
 
-	var siren_gain := clampf(police_siren_intensity * 0.24 * sfx_vol, 0.0001, 0.30)
-	_siren_player.volume_db = linear_to_db(siren_gain)
+	# Rain droplets ONLY play when actively raining (> 0.12) & outdoors; hard-stopped (0.000) otherwise!
+	if _rain_amb_player:
+		var rain_i := MaterialLibrary.current_rain_intensity
+		var in_garage := target_car == null or target_car.global_position.y < -10.0
+		var play_rain := (not in_garage) and (rain_i > 0.12) and (current_tunnel_factor < 0.35) and (target_car.controls_enabled or on_foot_distance_attenuation < 0.99)
+		var amb_g := clampf((rain_i - 0.10) / 0.90, 0.0, 1.0) * 0.055 * sfx_vol if play_rain else 0.0
+		_set_loop_active(_rain_amb_player, amb_g, lerpf(0.88, 1.08, rain_i))
+
+	var siren_gain := clampf(police_siren_intensity * 0.24 * sfx_vol, 0.0, 0.30) if police_siren_intensity > 0.01 else 0.0
+	_set_loop_active(_siren_player, siren_gain, 1.0)
 
 
 func _update_rpm_locked_bank(
@@ -682,7 +765,7 @@ func _update_rpm_locked_bank(
 ) -> void:
 	if mix <= 0.001 or players.is_empty():
 		for p in players:
-			p.volume_db = -80.0
+			_set_loop_active(p, 0.0, 1.0)
 		return
 	var rpm_clamped := clampf(rpm, 900.0, 8900.0)
 	var cnt := players.size()
@@ -701,10 +784,10 @@ func _update_rpm_locked_bank(
 			w = 1.0
 		elif i == cnt - 1 and rpm_clamped > next_rpm:
 			w = 1.0
-		players[i].pitch_scale = clampf((rpm_clamped / center_rpm) * pitch_mult, 0.50, 2.25)
+		var pitch := clampf((rpm_clamped / center_rpm) * pitch_mult, 0.50, 2.25)
 		var presence := lerpf(0.78, 1.24, clampf((rpm_clamped - 2400.0) / 5600.0, 0.0, 1.0))
 		var g := w * mix * 0.62 * presence * gain_scale
-		players[i].volume_db = linear_to_db(maxf(0.0001, g))
+		_set_loop_active(players[i], g, pitch)
 
 
 func _pack_pcm16_wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
@@ -738,6 +821,44 @@ func _gen_v8_fallback_loop() -> AudioStreamWAV:
 	return _pack_pcm16_wav(buf, true)
 
 
+func _gen_soft_rain_patter_loop(duration_s: float) -> AudioStreamWAV:
+	# Pure discrete muffled water-droplet taps on car roof — LITERAL ZERO white-noise background bed!
+	var count := int(SAMPLE_RATE * duration_s)
+	var raw := PackedFloat32Array()
+	raw.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9901
+	for _d in range(260):
+		var start := rng.randi_range(0, count - 1)
+		var amp := rng.randf_range(0.05, 0.16)
+		var decay := rng.randf_range(190.0, 440.0)
+		var freq := rng.randf_range(260.0, 780.0)
+		var dlen := mini(360, count)
+		for k in range(dlen):
+			var t := float(k) / float(SAMPLE_RATE)
+			var idx := (start + k) % count
+			var env := smoothstep(0.0, 0.0018, t) * exp(-t * decay)
+			raw[idx] = clampf(raw[idx] + sin(TAU * freq * t) * env * amp, -0.78, 0.78)
+	var fade_n := mini(count / 5, int(SAMPLE_RATE * 0.18))
+	var out := raw.duplicate()
+	for i in range(fade_n):
+		var u := float(i) / float(fade_n)
+		out[i] = lerpf(raw[count - fade_n + i], raw[i], u)
+	return _pack_pcm16_wav(out, true)
+
+
+func _gen_suspension_thump() -> AudioStreamWAV:
+	var count := int(SAMPLE_RATE * 0.22)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var env := exp(-t * 22.0) * smoothstep(0.0, 0.008, t)
+		var freq := lerpf(92.0, 42.0, clampf(t / 0.16, 0.0, 1.0))
+		buf[i] = sin(TAU * freq * t) * env * 0.78
+	return _pack_pcm16_wav(buf, false)
+
+
 func _gen_turbo_whine_loop() -> AudioStreamWAV:
 	var count := int(SAMPLE_RATE * 0.4)
 	var buf := PackedFloat32Array()
@@ -754,29 +875,49 @@ func _gen_turbo_whine_loop() -> AudioStreamWAV:
 
 
 func _gen_screech_loop() -> AudioStreamWAV:
-	var count := int(SAMPLE_RATE * 0.4)
+	# Clean organic rubber-tire harmonic squeal (ZERO harsh white-noise static!)
+	var dur := 0.5
+	var count := int(SAMPLE_RATE * dur)
 	var buf := PackedFloat32Array()
 	buf.resize(count)
-	var lp := 0.0
+	var c1 := roundf(760.0 * dur)
+	var c2 := roundf(1140.0 * dur)
+	var c3 := roundf(1520.0 * dur)
 	for i in range(count):
-		var t := float(i) / float(SAMPLE_RATE)
-		var w := randf_range(-1.0, 1.0)
-		lp = lerpf(lp, w, 0.2)
-		var tone := sin(TAU * 860.0 * t) * 0.5 + sin(TAU * 1240.0 * t) * 0.25
-		buf[i] = clampf(tone * 0.55 + (w - lp) * 0.45, -0.9, 0.9) * 0.65
+		var u := float(i) / float(count)
+		var mod := 0.82 + 0.18 * sin(TAU * 4.0 * u)
+		var vib := 0.012 * sin(TAU * 7.0 * u)
+		var s := sin(TAU * (c1 * u + vib)) * 0.52 + sin(TAU * (c2 * u - vib * 1.3)) * 0.28 + sin(TAU * c3 * u) * 0.14
+		buf[i] = tanh(s * 1.25) * mod * 0.48
 	return _pack_pcm16_wav(buf, true)
 
 
 func _gen_nitro_loop() -> AudioStreamWAV:
-	var count := int(SAMPLE_RATE * 0.5)
+	# Deep warm turbine afterburner whoosh (3-pole low-pass + sub-bass growl, ZERO static hiss!)
+	var dur := 0.6
+	var count := int(SAMPLE_RATE * dur)
 	var buf := PackedFloat32Array()
 	buf.resize(count)
-	var lp := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4041
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var lp3 := 0.0
+	var c1 := roundf(125.0 * dur)
+	var c2 := roundf(250.0 * dur)
 	for i in range(count):
-		var t := float(i) / float(SAMPLE_RATE)
-		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.12)
-		buf[i] = clampf(lp * 0.85 + sin(TAU * 160.0 * t) * 0.35, -0.9, 0.9) * 0.75
-	return _pack_pcm16_wav(buf, true)
+		var u := float(i) / float(count)
+		lp1 = lerpf(lp1, rng.randf_range(-1.0, 1.0), 0.06)
+		lp2 = lerpf(lp2, lp1, 0.06)
+		lp3 = lerpf(lp3, lp2, 0.08)
+		var hum := sin(TAU * c1 * u) * 0.42 + sin(TAU * c2 * u) * 0.20
+		buf[i] = clampf(lp3 * 2.1 + hum, -0.85, 0.85) * 0.65
+	var fade_n := mini(count / 5, int(SAMPLE_RATE * 0.10))
+	var out := buf.duplicate()
+	for i in range(fade_n):
+		var fu := float(i) / float(fade_n)
+		out[i] = lerpf(buf[count - fade_n + i], buf[i], fu)
+	return _pack_pcm16_wav(out, true)
 
 
 func _gen_siren_loop() -> AudioStreamWAV:
@@ -803,21 +944,84 @@ func _gen_ui_blip(freq: float, dur: float) -> AudioStreamWAV:
 	return _pack_pcm16_wav(buf, false)
 
 
-func _gen_crash_impact_wav() -> AudioStreamWAV:
-	# Deep chassis thud + metallic sheet-metal crunch + brief gravel/glass scatter
-	var count := int(SAMPLE_RATE * 0.46)
+func _gen_crash_tier_wav(tier: int) -> AudioStreamWAV:
+	# Physically modeled, warm, punchy automotive impact (0=light bumper, 1=medium crash, 2=heavy collision)
+	# ZERO robotic sine buzzers, ZERO harsh clipped white-noise static!
+	var dur := 0.28 if tier == 0 else (0.44 if tier == 1 else 0.62)
+	var count := int(SAMPLE_RATE * dur)
 	var buf := PackedFloat32Array()
 	buf.resize(count)
-	var lp := 0.0
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8100 + tier * 97
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var lp3 := 0.0
+	var mid1 := 0.0
+	var mid2 := 0.0
+	var sub_phase := 0.0
+	var body_phase := 0.0
+
+	var base_f0 := 94.0 if tier == 0 else (80.0 if tier == 1 else 70.0)
+	var base_f1 := 36.0 if tier == 0 else (26.0 if tier == 1 else 21.0)
+	var sub_decay := 20.0 if tier == 0 else (12.5 if tier == 1 else 8.8)
+	var crumple_alpha := 0.09 if tier == 0 else (0.14 if tier == 1 else 0.18)
+
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
-		var thud_env := exp(-t * 16.0)
-		var crunch_env := exp(-t * 8.5)
-		var thud := sin(TAU * lerpf(135.0, 42.0, minf(1.0, t * 8.0)) * t) * thud_env * 0.85
-		var w := randf_range(-1.0, 1.0)
-		lp = lerpf(lp, w, 0.28)
-		var metal := (sin(TAU * 312.0 * t) * 0.4 + sin(TAU * 740.0 * t) * 0.3 + (w - lp) * 0.9) * crunch_env * 0.55
-		buf[i] = tanh((thud + metal) * 1.4) * 0.88
+		var atk := smoothstep(0.0, 0.004, t)
+
+		# 1. Visceral low-end chassis thud (phase-integrated pitch drop -> punchy, never clicky!)
+		var f_sub := lerpf(base_f0, base_f1, clampf(t / 0.14, 0.0, 1.0))
+		sub_phase += f_sub / float(SAMPLE_RATE)
+		var thud := sin(TAU * sub_phase) * exp(-t * sub_decay) * atk * (0.78 if tier < 2 else 0.92)
+
+		# Secondary frame-rebound shockwave for heavy collisions
+		if tier == 2 and t > 0.044:
+			var t2 := t - 0.044
+			thud += sin(TAU * lerpf(98.0, 32.0, clampf(t2 / 0.12, 0.0, 1.0)) * t2) * exp(-t2 * 16.0) * smoothstep(0.0, 0.005, t2) * 0.42
+
+		# 2. Hollow damped car-body knock (low-mid thump, quickly damped, ZERO tonal beep!)
+		var f_body := lerpf(168.0, 74.0, clampf(t / 0.075, 0.0, 1.0))
+		body_phase += f_body / float(SAMPLE_RATE)
+		var body_knock := sin(TAU * body_phase) * exp(-t * 28.0) * atk * 0.34
+
+		# 3. Warm 3-pole low-passed sheet-metal crumple surges (strictly < 1.5 kHz, ZERO harsh hiss!)
+		var w := rng.randf_range(-1.0, 1.0)
+		lp1 = lerpf(lp1, w, crumple_alpha)
+		lp2 = lerpf(lp2, lp1, crumple_alpha)
+		lp3 = lerpf(lp3, lp2, crumple_alpha * 1.2)
+		mid1 = lerpf(mid1, w, 0.24)
+		mid2 = lerpf(mid2, mid1, 0.24)
+		var band_crumple := (mid2 - lp3) * 0.65 + lp3 * 1.85
+
+		var c_env := exp(-t * (22.0 if tier == 0 else (11.5 if tier == 1 else 7.8))) * atk
+		if tier >= 1:
+			# Multi-stage organic sheet-metal fold surges
+			var pulse2 := exp(-pow((t - 0.036) / 0.022, 2.0)) * 0.65
+			var pulse3 := exp(-pow((t - 0.092) / 0.036, 2.0)) * (0.45 if tier == 2 else 0.25)
+			c_env = maxf(c_env, (pulse2 + pulse3) * 0.85)
+		var crumple := band_crumple * c_env * (0.42 if tier == 0 else (0.68 if tier == 1 else 0.84))
+
+		# Smooth fade-out tail so zero end-click
+		var tail_fade := 1.0 - smoothstep(dur - 0.04, dur, t)
+		buf[i] = tanh((thud + body_knock + crumple) * 1.15) * 0.86 * tail_fade
+
+	# 4. Subtle realistic debris / trim scatter ticks for medium & heavy impacts (gentle, NOT static!)
+	if tier >= 1:
+		var ticks := 7 if tier == 1 else 16
+		for _k in range(ticks):
+			var st_t := rng.randf_range(0.055, dur - 0.09)
+			var st_i := int(st_t * float(SAMPLE_RATE))
+			var freq := rng.randf_range(950.0, 2350.0)
+			var decay := rng.randf_range(95.0, 210.0)
+			var amp := rng.randf_range(0.03, 0.09) * (1.25 if tier == 2 else 0.85)
+			var dlen := mini(480, count - st_i)
+			for j in range(dlen):
+				var tj := float(j) / float(SAMPLE_RATE)
+				var ev := smoothstep(0.0, 0.001, tj) * exp(-tj * decay)
+				buf[st_i + j] = clampf(buf[st_i + j] + sin(TAU * freq * tj) * ev * amp, -0.92, 0.92)
+
 	return _pack_pcm16_wav(buf, false)
 
 

@@ -9,51 +9,72 @@ extends RefCounted
 const PBR_ROOT := "res://assets/textures/pbr/"
 
 static var _cache: Dictionary = {}
+static var current_night_factor: float = 0.0
+static var current_road_wetness: float = 0.36
+static var current_rain_intensity: float = 0.0
 
 
 static func clear_cache() -> void:
 	_cache.clear()
 
 
-static func set_environment_atmosphere(night_factor: float, road_wetness: float) -> void:
+static func set_environment_atmosphere(night_factor: float, road_wetness: float, rain_intensity: float = 0.0) -> void:
 	var nf := clampf(night_factor, 0.0, 1.0)
 	var wet := clampf(road_wetness, 0.0, 1.0)
-	var win_scale := lerpf(0.05, 1.0, nf)
-	var shop_scale := lerpf(0.16, 1.0, nf)
-	var lantern_scale := lerpf(0.04, 1.0, nf)
+	var rain := clampf(rain_intensity, 0.0, 1.0)
+	current_night_factor = nf
+	current_road_wetness = wet
+	current_rain_intensity = rain
+	var win_scale := lerpf(0.04, 1.0, nf)
+	var shop_scale := lerpf(0.14, 1.0, nf)
+	var lantern_scale := lerpf(0.03, 1.0, nf)
+
+	RealisticTreeBuilder.set_atmosphere(wet, 0.42 + rain * 1.45)
 
 	for key in _cache.keys():
 		var k := str(key)
 		var val: Variant = _cache[key]
+		if val is ShaderMaterial:
+			var sm := val as ShaderMaterial
+			if k.begins_with("euro_asphalt_") or k.begins_with("pbr_asphalt_") or k.begins_with("pbr_road_strip_"):
+				sm.set_shader_parameter("road_wetness", wet)
+				sm.set_shader_parameter("rain_intensity", rain)
+				sm.set_shader_parameter("night_factor", nf)
+			elif k.begins_with("euro_cobble_"):
+				sm.set_shader_parameter("road_wetness", wet)
+				sm.set_shader_parameter("rain_intensity", rain)
+			elif k == "euro_meadow_grass":
+				sm.set_shader_parameter("wetness", wet)
+			elif k.begins_with("sky_facade_"):
+				sm.set_shader_parameter("night_factor", nf)
+				sm.set_shader_parameter("wetness", wet)
+			elif k.begins_with("euro_plaster_") or k.begins_with("euro_stone_"):
+				sm.set_shader_parameter("wetness", wet)
+			continue
 		if not (val is StandardMaterial3D):
 			continue
 		var m := val as StandardMaterial3D
-		if k.begins_with("euro_asphalt_") or k.begins_with("pbr_asphalt_") or k.begins_with("pbr_road_strip_"):
-			m.roughness = lerpf(0.46, 0.19, wet)
-			m.clearcoat = lerpf(0.28, 0.94, wet)
-			m.clearcoat_roughness = lerpf(0.26, 0.08, wet)
-			m.metallic = lerpf(0.04, 0.14, wet)
-			if m.emission_enabled:
-				m.emission_energy_multiplier = lerpf(0.08, 0.50, nf)
-		elif k.begins_with("euro_cobble_"):
-			m.roughness = lerpf(0.50, 0.22, wet)
-			m.clearcoat = lerpf(0.22, 0.86, wet)
-			m.clearcoat_roughness = lerpf(0.28, 0.10, wet)
-		elif k == "euro_sidewalk":
-			m.roughness = lerpf(0.62, 0.34, wet)
-			m.clearcoat = lerpf(0.12, 0.58, wet)
+		if k == "euro_sidewalk":
+			m.roughness = lerpf(0.82, 0.34, wet)
+			m.clearcoat = lerpf(0.03, 0.56, wet)
+			m.clearcoat_roughness = lerpf(0.32, 0.12, wet)
 		elif k == "euro_win_0":
-			m.emission_energy_multiplier = 1.22 * win_scale
+			m.emission_energy_multiplier = 1.20 * win_scale
 		elif k == "euro_win_1":
-			m.emission_energy_multiplier = 0.95 * win_scale
+			m.emission_energy_multiplier = 0.92 * win_scale
 		elif k == "euro_win_2":
-			m.emission_energy_multiplier = 0.68 * win_scale
+			m.emission_energy_multiplier = 0.65 * win_scale
 		elif k.begins_with("euro_shopfront_"):
-			m.emission_energy_multiplier = 1.48 * shop_scale
+			m.emission_energy_multiplier = 1.42 * shop_scale
 		elif k.begins_with("euro_lantern_"):
 			var parts := k.split("_")
 			var base_e := float(parts[2]) if parts.size() >= 3 else 3.8
 			m.emission_energy_multiplier = base_e * lantern_scale
+		elif k.begins_with("sky_facade_"):
+			m.emission_energy_multiplier = lerpf(0.02, 1.15, nf)
+		elif k == "urban_plaza_ground":
+			m.roughness = lerpf(0.84, 0.36, wet)
+			m.clearcoat = lerpf(0.02, 0.52, wet)
 
 
 static func _load_tex(rel_path: String) -> Texture2D:
@@ -66,58 +87,44 @@ static func _load_tex(rel_path: String) -> Texture2D:
 
 
 # ==============================================================================
-# 1. EUROPEAN DAMP-SHEEN REFLECTIVE ASPHALT & COBBLESTONE (SIGNATURE LOOK!)
+# 1. PHOTOREALISTIC ASPHALT (DUAL-1K PBR + PUDDLES + CRACKS + RIPPLES) & COBBLES
 # ==============================================================================
-static func get_european_asphalt_material(with_markings: bool = true) -> StandardMaterial3D:
+static func get_european_asphalt_material(with_markings: bool = true) -> Material:
 	var key := "euro_asphalt_%s" % ("marked" if with_markings else "plain")
 	if _cache.has(key):
-		return _cache[key]
+		return _cache[key] as Material
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.52, 0.56, 0.66)
-	mat.albedo_texture = _load_tex("Asphalt025C/Asphalt025C_1K-JPG_Color.jpg")
-	mat.normal_enabled = true
-	mat.normal_texture = _load_tex("Asphalt025C/Asphalt025C_1K-JPG_NormalGL.jpg")
-	mat.normal_scale = 0.11
-	# Cinematic evening damp-sheen roughness (rich reflections of lamps, shops & cars without mirror look!)
-	mat.roughness_texture = _get_or_create_damp_sheen_roughness()
-	mat.roughness = 0.22
-	mat.metallic = 0.12
-	mat.metallic_specular = 0.94
-	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.88
-	mat.clearcoat_roughness = 0.10
-	if with_markings:
-		# Cool white with subtle ice-blue tint lane markings (ZERO orange center lines!)
-		mat.emission_enabled = true
-		mat.emission_texture = _get_or_create_cool_road_markings()
-		mat.emission_energy_multiplier = 0.48
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var sh := load("res://shaders/road_photoreal.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("asphalt_albedo_a", _load_tex("Asphalt025C/Asphalt025C_1K-JPG_Color.jpg"))
+	mat.set_shader_parameter("asphalt_normal_a", _load_tex("Asphalt025C/Asphalt025C_1K-JPG_NormalGL.jpg"))
+	mat.set_shader_parameter("asphalt_rough_a", _load_tex("Asphalt025C/Asphalt025C_1K-JPG_Roughness.jpg"))
+	mat.set_shader_parameter("asphalt_albedo_b", _load_tex("Asphalt012/Asphalt012_1K-JPG_Color.jpg"))
+	mat.set_shader_parameter("asphalt_normal_b", _load_tex("Asphalt012/Asphalt012_1K-JPG_NormalGL.jpg"))
+	mat.set_shader_parameter("show_markings", with_markings)
+	mat.set_shader_parameter("road_wetness", 0.36)
+	mat.set_shader_parameter("rain_intensity", 0.0)
+	mat.set_shader_parameter("night_factor", 0.0)
 	_cache[key] = mat
 	return mat
 
 
-static func get_cobblestone_material(uv_scale: Vector3 = Vector3(1.0, 1.0, 1.0)) -> StandardMaterial3D:
+static func get_cobblestone_material(uv_scale: Vector3 = Vector3(1.0, 1.0, 1.0)) -> Material:
 	var key := "euro_cobble_%s" % str(uv_scale)
 	if _cache.has(key):
-		return _cache[key]
+		return _cache[key] as Material
 
 	var maps := _get_or_create_cobblestone_pbr()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.62, 0.65, 0.72)
-	mat.albedo_texture = maps["albedo"]
-	mat.normal_enabled = true
-	mat.normal_texture = maps["normal"]
-	mat.normal_scale = 0.38
-	mat.roughness_texture = maps["roughness"]
-	mat.roughness = 0.26
-	mat.metallic = 0.10
-	mat.metallic_specular = 0.90
-	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.80
-	mat.clearcoat_roughness = 0.12
-	mat.uv1_scale = uv_scale
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var sh := load("res://shaders/cobblestone_photoreal.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("cobble_albedo", maps["albedo"])
+	mat.set_shader_parameter("cobble_normal", maps["normal"])
+	mat.set_shader_parameter("cobble_rough", maps["roughness"])
+	mat.set_shader_parameter("tile_scale", 0.30)
+	mat.set_shader_parameter("road_wetness", 0.36)
+	mat.set_shader_parameter("rain_intensity", 0.0)
 	_cache[key] = mat
 	return mat
 
@@ -127,40 +134,28 @@ static func get_granite_sidewalk_material() -> StandardMaterial3D:
 		return _cache["euro_sidewalk"]
 	var maps := _get_or_create_sidewalk_pbr()
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.68, 0.69, 0.74)
+	mat.albedo_color = Color(0.68, 0.69, 0.72)
 	mat.albedo_texture = maps["albedo"]
 	mat.normal_enabled = true
 	mat.normal_texture = maps["normal"]
-	mat.normal_scale = 0.55
+	mat.normal_scale = 0.62
 	mat.roughness_texture = maps["roughness"]
-	mat.roughness = 0.44
-	mat.metallic = 0.05
+	mat.roughness = 0.76
+	mat.metallic = 0.02
 	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.44
-	mat.clearcoat_roughness = 0.22
+	mat.clearcoat = 0.06
+	mat.clearcoat_roughness = 0.28
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache["euro_sidewalk"] = mat
 	return mat
 
 
-static func get_wet_asphalt_material(uv_scale: Vector3 = Vector3(1.0, 1.0, 1.0), _with_lanes: bool = false) -> StandardMaterial3D:
-	var key := "pbr_asphalt_%s" % str(uv_scale)
-	if _cache.has(key):
-		return _cache[key]
-	var mat := get_european_asphalt_material(false).duplicate() as StandardMaterial3D
-	mat.uv1_scale = uv_scale
-	_cache[key] = mat
-	return mat
+static func get_wet_asphalt_material(_uv_scale: Vector3 = Vector3(1.0, 1.0, 1.0), _with_lanes: bool = false) -> Material:
+	return get_european_asphalt_material(false)
 
 
-static func get_road_strip_material(uv_length: float = 10.0) -> StandardMaterial3D:
-	var key := "pbr_road_strip_%d" % int(round(uv_length))
-	if _cache.has(key):
-		return _cache[key]
-	var mat := get_european_asphalt_material(true).duplicate() as StandardMaterial3D
-	mat.uv1_scale = Vector3(1.0, uv_length, 1.0)
-	_cache[key] = mat
-	return mat
+static func get_road_strip_material(_uv_length: float = 10.0) -> Material:
+	return get_european_asphalt_material(true)
 
 
 # ==============================================================================
@@ -177,42 +172,44 @@ const EURO_PLASTER_PALETTE: Array[Color] = [
 	Color(0.87, 0.84, 0.78), # 7: Warm Alpine Ivory
 ]
 
-static func get_euro_plaster_material(idx: int) -> StandardMaterial3D:
+static func get_euro_plaster_material(idx: int) -> Material:
 	var pi := posmod(idx, EURO_PLASTER_PALETTE.size())
 	var key := "euro_plaster_%d" % pi
 	if _cache.has(key):
-		return _cache[key]
+		return _cache[key] as Material
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = EURO_PLASTER_PALETTE[pi]
-	mat.albedo_texture = _get_or_create_plaster_albedo()
-	mat.normal_enabled = true
-	mat.normal_texture = _load_tex("Concrete034/Concrete034_1K-JPG_NormalGL.jpg")
-	mat.normal_scale = 0.42
-	mat.roughness_texture = _load_tex("Concrete034/Concrete034_1K-JPG_Roughness.jpg")
-	mat.roughness = 0.84
-	mat.metallic = 0.02
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var sh := load("res://shaders/building_photoreal.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("tex_albedo", _get_or_create_plaster_albedo())
+	mat.set_shader_parameter("tex_normal", _load_tex("Concrete034/Concrete034_1K-JPG_NormalGL.jpg"))
+	mat.set_shader_parameter("tex_rough", _load_tex("Concrete034/Concrete034_1K-JPG_Roughness.jpg"))
+	mat.set_shader_parameter("base_tint", EURO_PLASTER_PALETTE[pi])
+	mat.set_shader_parameter("base_roughness", 0.88)
+	mat.set_shader_parameter("normal_strength", 0.48)
+	mat.set_shader_parameter("grime_strength", 0.40)
+	mat.set_shader_parameter("wetness", current_road_wetness)
 	_cache[key] = mat
 	return mat
 
 
-static func get_euro_stone_material(tint: Color = Color(0.62, 0.60, 0.57)) -> StandardMaterial3D:
+static func get_euro_stone_material(tint: Color = Color(0.62, 0.60, 0.57)) -> Material:
 	var key := "euro_stone_%s" % tint.to_html(false)
 	if _cache.has(key):
-		return _cache[key]
+		return _cache[key] as Material
 
 	var maps := _get_or_create_ashlar_stone_pbr()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint
-	mat.albedo_texture = maps["albedo"]
-	mat.normal_enabled = true
-	mat.normal_texture = maps["normal"]
-	mat.normal_scale = 0.82
-	mat.roughness_texture = maps["roughness"]
-	mat.roughness = 0.74
-	mat.metallic = 0.04
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var sh := load("res://shaders/building_photoreal.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("tex_albedo", maps["albedo"])
+	mat.set_shader_parameter("tex_normal", maps["normal"])
+	mat.set_shader_parameter("tex_rough", maps["roughness"])
+	mat.set_shader_parameter("base_tint", tint)
+	mat.set_shader_parameter("base_roughness", 0.80)
+	mat.set_shader_parameter("normal_strength", 0.86)
+	mat.set_shader_parameter("grime_strength", 0.48)
+	mat.set_shader_parameter("wetness", current_road_wetness)
 	_cache[key] = mat
 	return mat
 
@@ -397,28 +394,13 @@ static func get_fountain_water_material() -> StandardMaterial3D:
 	return mat
 
 
-static func get_meadow_grass_material() -> StandardMaterial3D:
+static func get_meadow_grass_material() -> Material:
 	if _cache.has("euro_meadow_grass"):
-		return _cache["euro_meadow_grass"]
-	var size := 128
-	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
-	var noise := FastNoiseLite.new()
-	noise.seed = 3141
-	noise.frequency = 0.08
-	noise.fractal_octaves = 4
-	for y in range(size):
-		for x in range(size):
-			var n := noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var col := Color(0.06, 0.11, 0.07).lerp(Color(0.14, 0.22, 0.12), n)
-			img.set_pixel(x, y, col)
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.uv1_scale = Vector3(48.0, 48.0, 1.0)
-	mat.roughness = 0.92
-	mat.metallic = 0.0
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		return _cache["euro_meadow_grass"] as Material
+	var sh := load("res://shaders/terrain_photoreal.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("wetness", 0.28)
 	_cache["euro_meadow_grass"] = mat
 	return mat
 
@@ -948,28 +930,230 @@ static func _get_or_create_storefront_texture(warm_col: Color) -> ImageTexture:
 	var key := "sr_storefront_tex_%s" % warm_col.to_html(false)
 	if _cache.has(key):
 		return _cache[key]
-	var w := 256
-	var h := 128
+	var w := 512
+	var h := 256
 	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	var bay_w := 128
 	for y in range(h):
 		var ny := float(y) / float(h)
 		for x in range(w):
-			var col := warm_col * lerpf(0.24, 0.84, clampf((ny - 0.12) / 0.56, 0.0, 1.0))
-			if ny > 0.78:
-				col *= 0.34
-			var px := float(x % 64) / 64.0 - 0.5
-			var lamp_d := Vector2(px * 1.4, (ny - 0.24) * 2.1).length()
-			var pool := clampf(1.0 - lamp_d * 2.0, 0.0, 1.0)
-			col += warm_col * (pool * pool * 0.78)
-			# Artisan bakery/cafe interior shelves & warm wooden display silhouettes
-			if (x % 64) > 18 and (x % 64) < 36 and ny > 0.48 and ny < 0.78:
-				col *= 0.52
-			if (x % 64) < 3 or (x % 64) > 61 or absf(ny - 0.18) < 0.028 or ny < 0.05 or ny > 0.94:
-				col = Color(0.11, 0.09, 0.08)
-			if absf((float(x) / float(w)) * 1.6 - ny - 0.35) < 0.055:
-				col = col.lerp(Color(0.42, 0.54, 0.72), 0.18)
+			var bx := x % bay_w
+			var bay_idx := int(x / bay_w)
+			var u := float(bx) / float(bay_w) # 0..1 inside each display window bay
+
+			# Deep recessed European boutique interior wall gradient (rich warm amber depth!)
+			var back_wall := warm_col * lerpf(0.16, 0.58, smoothstep(0.08, 0.62, ny)) * lerpf(0.78, 1.08, sin(u * PI))
+			var col := back_wall
+
+			# Warm hanging brass pendant lamp + soft glowing light cone inside each bay
+			var lamp_x := 0.5 + (0.04 if (bay_idx % 2 == 0) else -0.04)
+			var lamp_y := 0.28
+			var lamp_d := Vector2((u - lamp_x) * 1.45, (ny - lamp_y) * 1.95).length()
+			var bulb := smoothstep(0.12, 0.02, lamp_d)
+			var cone_glow := clampf(1.0 - Vector2((u - lamp_x) * 1.2, (ny - 0.44) * 1.5).length() * 1.35, 0.0, 1.0)
+			col += warm_col * (cone_glow * cone_glow * 0.68) + Color(1.0, 0.94, 0.80) * (bulb * 0.95)
+			# Delicate dark pendant wire & shade above bulb
+			if absf(u - lamp_x) < 0.012 and ny > 0.04 and ny < lamp_y - 0.04:
+				col = Color(0.06, 0.05, 0.045)
+			elif absf(u - lamp_x) < 0.065 and ny >= lamp_y - 0.055 and ny <= lamp_y - 0.01:
+				col = Color(0.16, 0.12, 0.08)
+
+			# Interior wooden display counter (bottom 28%) + horizontal artisan shelf with varied items!
+			if ny > 0.72 and ny < 0.94:
+				var counter_shade := lerpf(0.42, 0.22, (ny - 0.72) / 0.22)
+				col = Color(0.28, 0.19, 0.12) * counter_shade + warm_col * (cone_glow * 0.18)
+				if absf(ny - 0.73) < 0.016:
+					col = col.lerp(warm_col * 0.85, 0.45) # Lit marble/oak counter lip
+			elif ny > 0.46 and ny <= 0.72:
+				# Horizontal wooden shelf rails + subtle organic bottle/pastry/book silhouettes!
+				if absf(ny - 0.56) < 0.012 or absf(ny - 0.68) < 0.012:
+					col = Color(0.16, 0.11, 0.08)
+				else:
+					var slot := int(floor(u * 9.0))
+					var hsh := fposmod(sin(float(slot * 37 + bay_idx * 71)) * 18431.7, 1.0)
+					var item_h := 0.04 + hsh * 0.065
+					var on_top_shelf := (ny > 0.56 - item_h and ny < 0.555)
+					var on_bot_shelf := (ny > 0.68 - item_h * 0.9 and ny < 0.675)
+					var in_gap := fmod(u * 9.0, 1.0) < 0.22
+					if (on_top_shelf or on_bot_shelf) and not in_gap and hsh > 0.28:
+						col *= lerpf(0.42, 0.68, hsh)
+
+			# Soft diagonal glass sky reflection across display pane (photographic glass depth!)
+			var refl_band := exp(-pow((float(x) / float(w) * 1.8 - ny - 0.28) * 6.5, 2.0))
+			var refl_band2 := exp(-pow((float(x) / float(w) * 1.8 - ny - 0.92) * 8.0, 2.0))
+			col = col.lerp(Color(0.56, 0.66, 0.78), clampf(refl_band * 0.22 + refl_band2 * 0.16, 0.0, 0.30))
+
+			# Crisp dark architectural timber/bronze shopfront frame, transom bar & mullions
+			var is_frame := (bx < 4 or bx >= bay_w - 4 or ny < 0.05 or ny > 0.94)
+			var is_transom := absf(ny - 0.19) < 0.022
+			var is_mullion := absf(u - 0.5) < 0.014 and ny < 0.19
+			if is_frame or is_transom or is_mullion:
+				col = Color(0.09, 0.075, 0.065)
+
 			img.set_pixel(x, y, col)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
+
+
+# ==============================================================================
+# 6. STYLIZED-REALISM METROPOLITAN SKYSCRAPER & URBAN PLAZA PBR MATERIALS
+# ==============================================================================
+static func get_urban_plaza_material() -> StandardMaterial3D:
+	if _cache.has("urban_plaza_ground"):
+		return _cache["urban_plaza_ground"]
+	var maps := _get_or_create_sidewalk_pbr()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.36, 0.39, 0.44)
+	mat.albedo_texture = maps["albedo"]
+	mat.normal_enabled = true
+	mat.normal_texture = maps["normal"]
+	mat.normal_scale = 0.35
+	mat.roughness_texture = maps["roughness"]
+	mat.roughness = 0.56
+	mat.metallic = 0.06
+	mat.clearcoat_enabled = true
+	mat.clearcoat = 0.24
+	mat.clearcoat_roughness = 0.24
+	mat.uv1_scale = Vector3(110.0, 110.0, 1.0)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_cache["urban_plaza_ground"] = mat
+	return mat
+
+
+static func get_skyscraper_facade_material(variant: int) -> Material:
+	var vi := posmod(variant, 5)
+	var key := "sky_facade_%d" % vi
+	if _cache.has(key):
+		return _cache[key] as Material
+
+	var maps := _get_or_create_skyscraper_facade_pbr(vi)
+	var sh := load("res://shaders/skyscraper_glass_photoreal.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("facade_albedo", maps["albedo"])
+	mat.set_shader_parameter("facade_normal", maps["normal"])
+	mat.set_shader_parameter("facade_rough", maps["roughness"])
+	mat.set_shader_parameter("facade_emission", maps["emission"])
+	var is_glass_tower := (vi == 0 or vi == 2 or vi == 4)
+	mat.set_shader_parameter("base_metallic", 0.68 if is_glass_tower else 0.28)
+	mat.set_shader_parameter("base_roughness", 0.11 if is_glass_tower else (0.28 if vi == 1 else 0.36))
+	mat.set_shader_parameter("base_clearcoat", 0.96 if is_glass_tower else 0.58)
+	mat.set_shader_parameter("night_factor", current_night_factor)
+	mat.set_shader_parameter("wetness", current_road_wetness)
+	_cache[key] = mat
+	return mat
+
+
+static func _get_or_create_skyscraper_facade_pbr(variant: int) -> Dictionary:
+	var key := "pbr_sky_facade_%d" % variant
+	if _cache.has(key):
+		return _cache[key]
+
+	var size := 256
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var emi := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var hgt := Image.create(size, size, false, Image.FORMAT_L8)
+	var rgh := Image.create(size, size, false, Image.FORMAT_L8)
+
+	# Harmonious Stylized-Realism European Metropolitan Palettes
+	var frame_cols: Array[Color] = [
+		Color(0.58, 0.66, 0.76), # 0: Brushed Silver-Aluminum Glass Curtain Wall
+		Color(0.76, 0.71, 0.62), # 1: Dressed Champagne Limestone Piers
+		Color(0.18, 0.22, 0.29), # 2: Deep Anthracite Steel & Smoked Glass
+		Color(0.66, 0.49, 0.40), # 3: Warm European Terracotta-Sandstone Loft
+		Color(0.42, 0.58, 0.64), # 4: Sleek Modern Emerald-Teal Crystal Glass Tower
+	]
+	var glass_cols: Array[Color] = [
+		Color(0.28, 0.44, 0.62), # 0: Crisp Sky-Blue Reflective Glass
+		Color(0.26, 0.31, 0.36), # 1: Warm Bronze-Tinted Glass
+		Color(0.16, 0.26, 0.38), # 2: Deep Smoked Sapphire Glass
+		Color(0.18, 0.23, 0.30), # 3: Heritage Slate Loft Glass
+		Color(0.18, 0.42, 0.48), # 4: Modern Crystal Emerald-Cyan Glass
+	]
+	var fcol: Color = frame_cols[variant]
+	var gcol: Color = glass_cols[variant]
+
+	var cols := 8 if (variant == 0 or variant == 2 or variant == 4) else 6
+	var rows := 6
+	var cw := float(size) / float(cols)
+	var rh := float(size) / float(rows)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9101 + variant * 317
+
+	# Pre-roll per-office lighting & blind height so each floor looks authentically inhabited!
+	var lit_grid: Array = []
+	var col_grid: Array = []
+	var blind_grid: Array = []
+	for r in range(rows):
+		var floor_busy := rng.randf_range(0.22, 0.68)
+		for c in range(cols):
+			var is_lit := rng.randf() < floor_busy
+			lit_grid.append(is_lit)
+			var pick := rng.randf()
+			var lc := Color(1.0, 0.80, 0.48) # Warm office amber
+			if pick > 0.78:
+				lc = Color(0.78, 0.90, 1.0) # Crisp cool modern studio white-blue
+			elif pick > 0.48:
+				lc = Color(0.98, 0.88, 0.68) # Warm ivory chandelier/ceiling light
+			col_grid.append(lc * rng.randf_range(0.55, 1.0))
+			blind_grid.append(rng.randf_range(0.0, 0.34))
+
+	var spandrel_h := 0.30 if (variant == 1 or variant == 3) else 0.14
+	var mullion_w := 0.17 if (variant == 1 or variant == 3) else 0.075
+
+	for y in range(size):
+		var ri := mini(rows - 1, int(float(y) / rh))
+		var ry := fmod(float(y), rh) / rh
+		for x in range(size):
+			var ci := mini(cols - 1, int(float(x) / cw))
+			var rx := fmod(float(x), cw) / cw
+			var idx := ri * cols + ci
+
+			var is_spandrel := ry < spandrel_h or ry > 0.95
+			var is_mullion := rx < mullion_w or rx > (1.0 - mullion_w * 0.65)
+			if is_spandrel or is_mullion:
+				var bevel := 1.0 - 0.14 * absf(rx - 0.5)
+				var sp_tint := fcol * (0.86 if (is_spandrel and ry < spandrel_h * 0.35) else 1.0) * bevel
+				alb.set_pixel(x, y, sp_tint)
+				emi.set_pixel(x, y, Color.BLACK)
+				hgt.set_pixel(x, y, Color(0.85, 0.85, 0.85))
+				rgh.set_pixel(x, y, Color(0.76, 0.76, 0.76))
+			else:
+				var wy := (ry - spandrel_h) / maxf(0.01, 0.95 - spandrel_h)
+				var wx := (rx - mullion_w) / maxf(0.01, 1.0 - mullion_w * 1.65)
+				# Realistic reflective architectural glass pane with subtle ceiling/sky reflection gradient!
+				var sky_grad := lerpf(1.22, 0.72, wy)
+				var pane_col := gcol * sky_grad
+				# Subtle horizontal Venetian blind at top of window
+				var blind_h: float = float(blind_grid[idx])
+				var in_blind := wy < blind_h
+				if in_blind:
+					pane_col = pane_col.lerp(fcol * 0.72, 0.42)
+				alb.set_pixel(x, y, pane_col)
+				hgt.set_pixel(x, y, Color(0.18, 0.18, 0.18))
+				rgh.set_pixel(x, y, Color(0.10, 0.10, 0.10))
+
+				if bool(lit_grid[idx]):
+					var base_l: Color = col_grid[idx]
+					# Soft ceiling fixture gradient inside office room + subtle furniture silhouette at bottom
+					var ceiling_g := clampf(1.12 - absf(wy - 0.28) * 0.95 - absf(wx - 0.5) * 0.38, 0.28, 1.15)
+					var desk_dim := 0.48 if wy > 0.78 else 1.0
+					var blind_dim := 0.35 if in_blind else 1.0
+					emi.set_pixel(x, y, base_l * ceiling_g * desk_dim * blind_dim)
+				else:
+					emi.set_pixel(x, y, Color.BLACK)
+
+	alb.generate_mipmaps()
+	emi.generate_mipmaps()
+	rgh.generate_mipmaps()
+	var res := {
+		"albedo": ImageTexture.create_from_image(alb),
+		"emission": ImageTexture.create_from_image(emi),
+		"normal": _build_normal_from_height(hgt, 2.4),
+		"roughness": ImageTexture.create_from_image(rgh),
+	}
+	_cache[key] = res
+	return res

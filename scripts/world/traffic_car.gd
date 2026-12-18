@@ -116,9 +116,11 @@ var _blinker_l_mat: StandardMaterial3D
 var _blinker_r_mat: StandardMaterial3D
 var _headlight_spot: SpotLight3D
 var _headlight_halos: Array[MeshInstance3D] = []
-var _damage_panels: Dictionary = {}
+var _damage_system: CarDamageSystem
 var _spark_emitter: GPUParticles3D
 var _hood_smoke: GPUParticles3D
+var _paint_mat_ref: StandardMaterial3D
+var _paint_color_val: Color = Color(0.7, 0.7, 0.72)
 var _prev_horiz_vel: Vector3 = Vector3.ZERO
 var _damage_cooldown: float = 0.8
 var _damage_front_ratio: float = 0.0
@@ -389,6 +391,7 @@ func setup(m_id: String, paint_idx: int, spd_mult: float = 1.0) -> void:
 		add_child(_mesh_instance)
 
 		var paint_col: Color = EURO_TRAFFIC_PAINTS[posmod(paint_idx, EURO_TRAFFIC_PAINTS.size())]
+		_paint_color_val = paint_col
 		var paint_mat := StandardMaterial3D.new()
 		paint_mat.albedo_color = paint_col
 		paint_mat.metallic = 0.65
@@ -396,6 +399,7 @@ func setup(m_id: String, paint_idx: int, spd_mult: float = 1.0) -> void:
 		paint_mat.clearcoat_enabled = true
 		paint_mat.clearcoat = 0.96
 		paint_mat.clearcoat_roughness = 0.07
+		_paint_mat_ref = paint_mat
 		for s_idx in tpl["paint_surfaces"]:
 			_mesh_instance.set_surface_override_material(int(s_idx), paint_mat)
 
@@ -517,32 +521,18 @@ func _build_lights_and_blinkers(spec: Dictionary) -> void:
 
 
 func _build_damage_rig(_spec: Dictionary) -> void:
-	# 1. 4-zone dark crumpled dent/scorch damage panels (identical visual feedback to Player!)
-	var dmg_mat := StandardMaterial3D.new()
-	dmg_mat.albedo_color = Color(0.05, 0.05, 0.06, 0.84)
-	dmg_mat.roughness = 0.88
-	dmg_mat.metallic = 0.35
-	dmg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-
-	var zone_specs: Dictionary = {
-		"front": [Vector3(1.50, 0.26, 0.22), Vector3(0.0, 0.24, -2.26), Vector3(0.16, 0.0, 0.04)],
-		"rear":  [Vector3(1.50, 0.26, 0.20), Vector3(0.0, 0.28, 2.24),  Vector3(-0.14, 0.0, -0.03)],
-		"left":  [Vector3(0.14, 0.32, 1.90), Vector3(-1.02, 0.28, 0.0), Vector3(0.0, 0.0, 0.06)],
-		"right": [Vector3(0.14, 0.32, 1.90), Vector3(1.02, 0.28, 0.0),  Vector3(0.0, 0.0, -0.06)],
-	}
-	for zk in zone_specs.keys():
-		var zs: Array = zone_specs[zk]
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = zs[0]
-		mi.mesh = bm
-		mi.material_override = dmg_mat
-		mi.position = zs[1]
-		mi.rotation = zs[2]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visible = false
-		add_child(mi)
-		_damage_panels[zk] = mi
+	# 1. Real 3D Procedural Dent & Scratch Deformation on NPC Traffic Cars (ZERO black boxes!)
+	_damage_system = CarDamageSystem.new()
+	_damage_system.name = "TrafficDamageSystem"
+	add_child(_damage_system)
+	var p_info := {"color": _paint_color_val, "metallic": 0.65, "roughness": 0.16}
+	var excluded: Array[Node] = []
+	for h in _headlight_halos:
+		excluded.append(h)
+	_damage_system.setup_for_car(model_id, self, _paint_mat_ref, null, null, _wheel_pivots, excluded, p_info, 0.35)
+	# Keep NPC paint emission subtle so traffic cars don't self-glow at night
+	if _damage_system.body_damage_mat:
+		_damage_system.body_damage_mat.set_shader_parameter("paint_emission_energy", 0.08)
 
 	# 2. Golden metallic impact sparks emitter
 	_spark_emitter = GPUParticles3D.new()
@@ -616,6 +606,8 @@ func reset_to_pose(pos: Vector3, yaw_rad: float, repair: bool = false) -> void:
 		car_health = 100.0
 		zone_damage = {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0}
 		_damage_front_ratio = 0.0
+		if _damage_system and is_instance_valid(_damage_system):
+			_damage_system.repair_all()
 		_update_damage_visuals()
 
 
@@ -636,29 +628,27 @@ func apply_collision_damage(impact_dv: float, local_impulse: Vector3) -> void:
 	# Enter authentic post-crash momentum coast + hazard-light blinking (real RigidBody3D reaction!)
 	crash_recovery_timer = maxf(crash_recovery_timer, clampf(1.8 + impact_dv * 0.14, 2.2, 4.5))
 
+	var imp_pos := Vector3(0.0, 0.62, -2.10)
+	var imp_inward := local_impulse.normalized() if local_impulse.length_squared() > 0.001 else Vector3(0.0, 0.0, 1.0)
+	match zone:
+		"front": imp_pos = Vector3(clampf(-imp_inward.x * 0.7, -0.75, 0.75), 0.62, -2.10)
+		"rear":  imp_pos = Vector3(clampf(-imp_inward.x * 0.7, -0.75, 0.75), 0.64, 2.10)
+		"left":  imp_pos = Vector3(-1.02, 0.64, clampf(-imp_inward.z * 1.1, -1.2, 1.2))
+		"right": imp_pos = Vector3(1.02, 0.64, clampf(-imp_inward.z * 1.1, -1.2, 1.2))
+
 	if _spark_emitter:
-		match zone:
-			"front": _spark_emitter.position = Vector3(0.0, 0.35, -2.10)
-			"rear":  _spark_emitter.position = Vector3(0.0, 0.35, 2.10)
-			"left":  _spark_emitter.position = Vector3(-1.02, 0.35, 0.0)
-			"right": _spark_emitter.position = Vector3(1.02, 0.35, 0.0)
+		_spark_emitter.position = imp_pos - Vector3(0.0, 0.35, 0.0)
 		_spark_emitter.restart()
 		_spark_emitter.emitting = true
+
+	if _damage_system and is_instance_valid(_damage_system):
+		_damage_system.apply_impact(imp_pos, imp_inward, impact_dv, Vector3(0.0, 0.0, 1.0), impact_dv * 0.6)
 
 	_update_damage_visuals()
 	impact_occurred.emit(global_position, clampf(dmg / 18.0, 0.3, 1.0))
 
 
 func _update_damage_visuals() -> void:
-	for zk in _damage_panels.keys():
-		var mi: MeshInstance3D = _damage_panels[zk]
-		if is_instance_valid(mi):
-			var lvl: float = float(zone_damage.get(zk, 0.0))
-			mi.visible = lvl > 0.20
-			if mi.visible:
-				var sc := lerpf(0.65, 1.18, clampf((lvl - 0.20) / 0.80, 0.0, 1.0))
-				mi.scale = Vector3(sc, sc, sc)
-
 	if _hood_smoke and is_instance_valid(_hood_smoke):
 		var damaged := car_health < 58.0
 		_hood_smoke.emitting = damaged

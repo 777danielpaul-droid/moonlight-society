@@ -27,13 +27,13 @@ const TIME_PRESETS: Array[Dictionary] = [
 	{"hour": 23.40, "label": "Sternennacht"},
 ]
 
-# Weather parameter targets
+# Weather parameter targets (physically calibrated for authentic dry tarmac vs post-rain puddles vs storm!)
 const WEATHER_PARAMS: Dictionary = {
-	"clear":         {"cloud_cov": 0.22, "cloud_dens": 0.56, "cloud_dark": 0.00, "cloud_spd": 0.008, "rain": 0.00, "fog_mult": 0.52, "wet": 0.16, "sun_mult": 1.08, "haze": 0.14},
-	"partly_cloudy": {"cloud_cov": 0.52, "cloud_dens": 0.84, "cloud_dark": 0.08, "cloud_spd": 0.013, "rain": 0.00, "fog_mult": 0.72, "wet": 0.24, "sun_mult": 0.98, "haze": 0.22},
-	"foggy":         {"cloud_cov": 0.68, "cloud_dens": 0.72, "cloud_dark": 0.22, "cloud_spd": 0.007, "rain": 0.00, "fog_mult": 3.15, "wet": 0.58, "sun_mult": 0.56, "haze": 0.68},
-	"rain":          {"cloud_cov": 0.86, "cloud_dens": 0.94, "cloud_dark": 0.44, "cloud_spd": 0.022, "rain": 0.76, "fog_mult": 1.65, "wet": 1.00, "sun_mult": 0.44, "haze": 0.48},
-	"storm":         {"cloud_cov": 0.95, "cloud_dens": 1.00, "cloud_dark": 0.66, "cloud_spd": 0.036, "rain": 1.00, "fog_mult": 2.15, "wet": 1.00, "sun_mult": 0.28, "haze": 0.60},
+	"clear":         {"cloud_cov": 0.20, "cloud_dens": 0.52, "cloud_dark": 0.00, "cloud_spd": 0.008, "rain": 0.00, "fog_mult": 0.46, "wet": 0.04, "sun_mult": 1.12, "haze": 0.14},
+	"partly_cloudy": {"cloud_cov": 0.48, "cloud_dens": 0.80, "cloud_dark": 0.06, "cloud_spd": 0.013, "rain": 0.00, "fog_mult": 0.68, "wet": 0.36, "sun_mult": 1.02, "haze": 0.22},
+	"foggy":         {"cloud_cov": 0.72, "cloud_dens": 0.76, "cloud_dark": 0.22, "cloud_spd": 0.007, "rain": 0.00, "fog_mult": 3.05, "wet": 0.62, "sun_mult": 0.56, "haze": 0.70},
+	"rain":          {"cloud_cov": 0.88, "cloud_dens": 0.94, "cloud_dark": 0.44, "cloud_spd": 0.022, "rain": 0.78, "fog_mult": 1.60, "wet": 0.94, "sun_mult": 0.42, "haze": 0.48},
+	"storm":         {"cloud_cov": 0.96, "cloud_dens": 1.00, "cloud_dark": 0.66, "cloud_spd": 0.036, "rain": 1.00, "fog_mult": 2.10, "wet": 1.00, "sun_mult": 0.28, "haze": 0.62},
 }
 
 # 24h keyframe table (smoothly interpolated cyclically across midnight!)
@@ -133,7 +133,7 @@ var city_builder: CityBuilder
 var rain_system: RainSystem
 
 # Live Time & Weather State
-var time_of_day: float = 18.55 # 0.0 .. 24.0 (default: Golden Hour Sunset!)
+var time_of_day: float = 16.95 # 0.0 .. 24.0 (default: Photographic Golden Hour!)
 var time_speed_hours_per_sec: float = 0.032 # Full 24h cycle ~ 12.5 real minutes
 var dynamic_time_enabled: bool = true
 var dynamic_weather_enabled: bool = true
@@ -161,7 +161,7 @@ var _quality_fog_scale: float = 1.0
 
 
 func _ready() -> void:
-	time_of_day = fposmod(float(GameState.settings.get("time_of_day", 18.55)), 24.0)
+	time_of_day = fposmod(float(GameState.settings.get("time_of_day", 16.95)), 24.0)
 	current_weather = str(GameState.settings.get("weather_preset", "partly_cloudy"))
 	if not WEATHER_PARAMS.has(current_weather):
 		current_weather = "partly_cloudy"
@@ -196,44 +196,72 @@ func _setup_environment() -> void:
 	env.ambient_light_sky_contribution = 0.74
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	# Cinematic ACES Filmic tonemapping
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.08
-	env.tonemap_white = 7.8
+	# Photographic AgX Filmic Tonemapping (natural cinema highlight rolloff, zero cartoon clipping!)
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.04
+	env.tonemap_white = 8.0
 
-	# Stylized-Realism Glow (softly blooms sun flare, street lanterns, windows & brake lights!)
+	# Restrained optical lens bloom (never blurs crisp daylight textures or blows out cars!)
 	env.glow_enabled = true
 	env.glow_normalized = false
-	env.glow_intensity = 0.42
-	env.glow_strength = 0.86
-	env.glow_bloom = 0.10
-	env.glow_hdr_threshold = 1.06
+	env.glow_intensity = 0.26
+	env.glow_strength = 0.72
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.24
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.set_glow_level(1, 0.46)
-	env.set_glow_level(2, 0.72)
-	env.set_glow_level(3, 0.40)
-	env.set_glow_level(4, 0.16)
+	env.set_glow_level(1, 0.35)
+	env.set_glow_level(2, 0.58)
+	env.set_glow_level(3, 0.32)
+	env.set_glow_level(4, 0.12)
 
-	# Forward+ Damp-Sheen Road & Cobblestone Reflections (SSR)
+	# Forward+ Physically Based Reflections (SSR for puddles, wet tarmac & metallic car bodywork!)
 	env.ssr_enabled = true
-	env.ssr_max_steps = 28
-	env.ssr_fade_in = 0.14
-	env.ssr_fade_out = 2.1
-	env.ssr_depth_tolerance = 0.28
+	env.ssr_max_steps = 36
+	env.ssr_fade_in = 0.12
+	env.ssr_fade_out = 2.0
+	env.ssr_depth_tolerance = 0.22
 
-	env.ssao_enabled = false
+	# Real Screen-Space Ambient Occlusion (grounds cars, curbs, balconies, facades & tree roots!)
+	env.ssao_enabled = true
+	env.ssao_radius = 1.55
+	env.ssao_intensity = 1.65
+	env.ssao_power = 1.50
+	env.ssao_detail = 0.72
+	env.ssao_horizon = 0.08
+	env.ssao_sharpness = 0.94
+	env.ssao_light_affect = 0.22
 
-	# Dynamic valley atmospheric haze/mist
+	# Real Screen-Space Indirect Bounce Lighting (HIGH preset: warm facade & wet neon color bounce!)
+	env.ssil_enabled = true
+	env.ssil_radius = 3.8
+	env.ssil_intensity = 0.58
+	env.ssil_sharpness = 0.96
+	env.ssil_normal_rejection = 0.92
+
+	# Subtle Real Volumetric Fog (HIGH preset: sunlit atmospheric depth & night headlight shafts!)
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.0024
+	env.volumetric_fog_albedo = Color(0.86, 0.89, 0.94)
+	env.volumetric_fog_emission = Color(0.0, 0.0, 0.0)
+	env.volumetric_fog_gi_inject = 0.45
+	env.volumetric_fog_anisotropy = 0.62
+	env.volumetric_fog_length = 125.0
+	env.volumetric_fog_detail_spread = 2.0
+	env.volumetric_fog_ambient_inject = 0.35
+	env.volumetric_fog_sky_affect = 0.32
+
+	# Distance atmospheric aerial perspective haze
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.45, 0.35, 0.42)
-	env.fog_light_energy = 0.96
-	env.fog_density = 0.00085
-	env.fog_aerial_perspective = 0.42
+	env.fog_light_color = Color(0.68, 0.64, 0.62)
+	env.fog_light_energy = 0.92
+	env.fog_density = 0.00062
+	env.fog_aerial_perspective = 0.48
 
+	# Clean cinema color balance (photographic, natural, zero artificial oversaturation!)
 	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.02
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.11
+	env.adjustment_brightness = 1.00
+	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.03
 
 	world_env.environment = env
 	add_child(world_env)
@@ -242,17 +270,24 @@ func _setup_environment() -> void:
 func _setup_lights() -> void:
 	main_light = DirectionalLight3D.new()
 	main_light.name = "SunMoonLight"
-	main_light.light_color = Color(1.0, 0.72, 0.45)
-	main_light.light_energy = 1.65
+	main_light.light_color = Color(1.0, 0.84, 0.64)
+	main_light.light_energy = 2.15
 	main_light.shadow_enabled = true
-	main_light.shadow_blur = 1.35
-	main_light.directional_shadow_max_distance = 125.0
+	main_light.shadow_blur = 1.25
+	main_light.shadow_bias = 0.035
+	main_light.shadow_normal_bias = 1.35
+	main_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	main_light.directional_shadow_blend_splits = true
+	main_light.directional_shadow_split_1 = 0.08
+	main_light.directional_shadow_split_2 = 0.22
+	main_light.directional_shadow_split_3 = 0.50
+	main_light.directional_shadow_max_distance = 195.0
 	add_child(main_light)
 
 	fill_light = DirectionalLight3D.new()
 	fill_light.name = "SkyBounceFillLight"
-	fill_light.light_color = Color(0.65, 0.72, 0.92)
-	fill_light.light_energy = 0.34
+	fill_light.light_color = Color(0.62, 0.72, 0.92)
+	fill_light.light_energy = 0.24
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-30.0, 145.0, 0.0)
 	add_child(fill_light)
@@ -272,19 +307,28 @@ func apply_settings() -> void:
 		match quality:
 			"low":
 				env.ssr_enabled = false
+				env.ssao_enabled = false
+				env.ssil_enabled = false
+				env.volumetric_fog_enabled = false
 				_quality_fog_scale = 0.78
 			"medium":
 				env.ssr_enabled = ssr_pref
-				env.ssr_max_steps = 18
+				env.ssr_max_steps = 20
+				env.ssao_enabled = true
+				env.ssil_enabled = false
+				env.volumetric_fog_enabled = false
 				_quality_fog_scale = 0.95
 			_:
 				env.ssr_enabled = ssr_pref
-				env.ssr_max_steps = 28
+				env.ssr_max_steps = 36
+				env.ssao_enabled = true
+				env.ssil_enabled = true
+				env.volumetric_fog_enabled = true
 				_quality_fog_scale = 1.0
 	if main_light:
 		var sh_pref := bool(GameState.settings.get("shadows_enabled", true))
 		main_light.shadow_enabled = sh_pref and (quality != "low")
-		main_light.directional_shadow_max_distance = 85.0 if quality == "medium" else 125.0
+		main_light.directional_shadow_max_distance = 130.0 if quality == "medium" else 195.0
 
 
 func set_time_of_day(hours: float, instant_sync: bool = true) -> void:
@@ -366,7 +410,10 @@ func _snap_weather_scalars(wid: String) -> void:
 
 func _process(delta: float) -> void:
 	if dynamic_time_enabled:
+		var prev_h := time_of_day
 		time_of_day = fposmod(time_of_day + delta * time_speed_hours_per_sec, 24.0)
+		if prev_h > 22.0 and time_of_day < 2.0:
+			GameState.advance_day(1)
 
 	if dynamic_weather_enabled:
 		_weather_auto_timer -= delta
@@ -449,8 +496,8 @@ func _update_atmosphere(delta: float, force_world_sync: bool) -> void:
 
 	var k := _sample_time_keyframes(time_of_day)
 	night_factor = float(k["night"])
-	# Keep subtle romantic evening dampness at night even when clear, full wetness in rain/storm!
-	road_wetness = clampf(maxf(_w_wet, night_factor * 0.42), 0.12, 1.0)
+	# Authentic dry sunlit tarmac in Clear weather; natural evening dampness at night; full puddles in rain/storm!
+	road_wetness = clampf(maxf(_w_wet, night_factor * 0.28), 0.03, 1.0)
 	rain_intensity_live = _w_rain
 
 	# Compute realistic Sun & Moon orbital directions across our European valley
@@ -530,13 +577,17 @@ func _update_atmosphere(delta: float, force_world_sync: bool) -> void:
 		fill_light.light_energy = lerpf(0.45, 0.34, night_factor) * (1.0 - _w_cloud_dark * 0.25)
 
 	if env:
-		env.ambient_light_color = (k["amb"] as Color).lerp(overcast_gray * 1.4, _w_cloud_dark * 0.45)
-		env.ambient_light_energy = float(k["ambe"]) * lerpf(1.0, 0.78, _w_cloud_dark) + _lightning_flash * 0.55
-		env.tonemap_exposure = float(k["exp"])
-		env.fog_light_color = (k["fog"] as Color).lerp(overcast_gray * 1.25, _w_cloud_dark * 0.75)
-		env.fog_density = 0.00088 * _w_fog_mult * _quality_fog_scale
-		env.fog_aerial_perspective = lerpf(0.36, 0.55, clampf(_w_haze, 0.0, 1.0))
-		env.glow_intensity = lerpf(0.28, 0.46, night_factor)
+		env.ambient_light_color = (k["amb"] as Color).lerp(overcast_gray * 1.3, _w_cloud_dark * 0.45)
+		env.ambient_light_energy = float(k["ambe"]) * lerpf(0.86, 0.70, _w_cloud_dark) + _lightning_flash * 0.55
+		env.tonemap_exposure = float(k["exp"]) * 1.02
+		var fog_col := (k["fog"] as Color).lerp(overcast_gray * 1.2, _w_cloud_dark * 0.75)
+		env.fog_light_color = fog_col
+		env.fog_density = 0.00064 * _w_fog_mult * _quality_fog_scale
+		env.fog_aerial_perspective = lerpf(0.40, 0.62, clampf(_w_haze, 0.0, 1.0))
+		env.glow_intensity = lerpf(0.18, 0.34, night_factor)
+		if env.volumetric_fog_enabled:
+			env.volumetric_fog_albedo = fog_col.lerp(Color(0.92, 0.90, 0.88), 0.38)
+			env.volumetric_fog_density = clampf(0.0018 * _w_fog_mult + _w_rain * 0.0038 + night_factor * 0.0012, 0.0010, 0.0115)
 
 	# Sync live rain particles
 	if rain_system:
@@ -546,7 +597,7 @@ func _update_atmosphere(delta: float, force_world_sync: bool) -> void:
 	_material_sync_timer -= delta
 	if force_world_sync or _material_sync_timer <= 0.0:
 		_material_sync_timer = 0.16
-		MaterialLibrary.set_environment_atmosphere(night_factor, road_wetness)
+		MaterialLibrary.set_environment_atmosphere(night_factor, road_wetness, rain_intensity_live)
 		if city_builder:
 			city_builder.set_day_night_factor(night_factor)
 

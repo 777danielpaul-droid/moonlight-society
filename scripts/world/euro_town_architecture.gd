@@ -694,8 +694,12 @@ static func build_classic_gas_station(parent: Node3D, pos: Vector3, yaw: float) 
 	var stone := MaterialLibrary.get_euro_stone_material(Color(0.65, 0.64, 0.62))
 	var slate := MaterialLibrary.get_euro_roof_material(2)
 	var warm := MaterialLibrary.get_warm_lantern_material(3.2)
-	var cyan_trim := MaterialLibrary.get_neon_material(Color(0.35, 0.88, 1.0), 2.4)
+	var cyan_trim := MaterialLibrary.get_neon_material(Color(0.35, 0.88, 1.0), 2.2)
+	var pump_red := MaterialLibrary.get_reflective_stripe_material(Color(0.76, 0.14, 0.14))
+	var steel := MaterialLibrary.get_dark_steel_material()
 
+	# Clean stone service forecourt pad
+	b.add_box(stone, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.03, 0.0)), Vector3(13.2, 0.06, 10.6), 0.32)
 	b.add_box(stone, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.7, 0.0)), Vector3(12.4, 0.55, 9.6), 0.3)
 	b.add_hip_roof(slate, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.98, 0.0)), 12.6, 9.8, 1.9, 0.45)
 	b.add_box(cyan_trim, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.72, 4.86)), Vector3(12.5, 0.16, 0.12), 0.5)
@@ -704,9 +708,28 @@ static func build_classic_gas_station(parent: Node3D, pos: Vector3, yaw: float) 
 		for sz in [-3.8, 3.8]:
 			b.add_box(stone, Transform3D(Basis.IDENTITY, Vector3(sx, 2.35, sz)), Vector3(0.65, 4.7, 0.65), 0.4)
 	for px in [-2.6, 2.6]:
+		# Raised fuel island curb + recognizable European red & steel fuel pump dispensers!
 		b.add_box(stone, Transform3D(Basis.IDENTITY, Vector3(px, 0.16, 0.0)), Vector3(1.1, 0.32, 3.2), 0.4)
+		b.add_box(pump_red, Transform3D(Basis.IDENTITY, Vector3(px, 0.96, 0.0)), Vector3(0.68, 1.32, 0.54), 0.4)
+		b.add_box(steel, Transform3D(Basis.IDENTITY, Vector3(px, 1.56, 0.0)), Vector3(0.74, 0.48, 0.58), 0.4)
+		b.add_box(warm, Transform3D(Basis.IDENTITY, Vector3(px, 1.58, 0.30)), Vector3(0.48, 0.24, 0.04), 0.5)
+		b.add_box(warm, Transform3D(Basis.IDENTITY, Vector3(px, 1.58, -0.30)), Vector3(0.48, 0.24, 0.04), 0.5)
 		b.add_box(warm, Transform3D(Basis.IDENTITY, Vector3(px, 4.35, 0.0)), Vector3(3.6, 0.10, 0.45), 0.5)
 	b.commit_to_node(gs, "GasStationMesh", true, 240.0)
+
+	# Crisp fascia signage on both sides so it reads immediately as a Fuel & Nitro Station!
+	for fz in [[4.94, 0.0], [-4.94, PI]]:
+		var flbl := Label3D.new()
+		flbl.text = "TANKSTELLE · NITRO"
+		flbl.font_size = 54
+		flbl.pixel_size = 0.0080
+		flbl.modulate = Color(0.84, 0.96, 1.0)
+		flbl.outline_size = 8
+		flbl.outline_modulate = Color(0.05, 0.08, 0.14)
+		flbl.position = Vector3(0.0, 4.72, float(fz[0]))
+		flbl.rotation.y = float(fz[1])
+		flbl.visibility_range_end = 155.0
+		gs.add_child(flbl)
 
 	var gl := OmniLight3D.new()
 	gl.position = Vector3(0.0, 4.0, 0.0)

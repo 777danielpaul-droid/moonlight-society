@@ -18,6 +18,7 @@ var reverb_zones: Array[Dictionary] = []
 var placed_buildings: Array[Dictionary] = []
 var asian_restaurant: AsianRestaurant
 var player_home: PlayerHome
+var walkable_venues: WalkableVenues
 var garage_showroom_pos: Vector3 = Vector3(0.0, -28.0, 0.0)
 # Spawns player centered smoothly in right lane of curved Lindenallee facing Marktplatz Fountain & Rathaus Clock Tower!
 var player_default_spawn: Vector3 = Vector3(10.8, 0.72, 102.0)
@@ -29,12 +30,10 @@ var _placed_circles: Array[Dictionary] = [] # [{pos: Vector2, r: float}]
 var _lantern_transforms: Array[Transform3D] = []
 var _lantern_light_positions: Array[Vector3] = []
 var _lantern_lights: Array[OmniLight3D] = []
-var _tree_trunks: Array[Transform3D] = []
-var _tree_canopies: Array[Array] = [[], [], []] # 3 foliage tint variants
-var _cypress_trunks: Array[Transform3D] = []
-var _cypress_cones: Array[Transform3D] = []
+var _tree_species_xfs: Array[Array] = [[], [], [], []] # 0=Linden, 1=Maple, 2=Beech, 3=Alpine Cypress/Conifer
 var _bench_transforms: Array[Transform3D] = []
 var _bistro_table_positions: Array[Vector3] = []
+var _panorama_pass_samples: Array[Vector3] = []
 
 
 func build_city() -> void:
@@ -49,20 +48,19 @@ func build_city() -> void:
 	_lantern_transforms.clear()
 	_lantern_light_positions.clear()
 	_lantern_lights.clear()
-	_tree_trunks.clear()
-	_tree_canopies = [[], [], []]
-	_cypress_trunks.clear()
-	_cypress_cones.clear()
+	_tree_species_xfs = [[], [], [], []]
 	_bench_transforms.clear()
 	_bistro_table_positions.clear()
+	_panorama_pass_samples.clear()
 
-	# 1. Valley Terrain & Surrounding Romantic Moonlit Alpine Hills
-	_build_valley_ground_and_hills()
+	# 1. Flat Valley Terrain & Physics Ground Deck
+	_build_valley_ground()
 
 	# 2. Define 6 Historic Cobblestone Plazas & 8 Organic Curved Spline Roads
 	_define_town_plazas_and_roads()
 	_build_cobblestone_plazas()
 	_build_curved_spline_roads()
+	preload("res://scripts/world/country_road.gd").build(self)
 	_build_hillside_panorama_pass()
 
 	# 3. Iconic Historic Landmarks, Workshops & Fuel Bays (reserve footprints first!)
@@ -71,13 +69,16 @@ func build_city() -> void:
 	# 4. Populate 100+ Curved-Street-Aligned Classical European Townhouses, Shops & Villas
 	_build_european_town_buildings()
 
-	# 5. Streetlife: Classic Wrought-Iron Lanterns, Bistro String Lights, Trees, Cafes & Props
+	# 5. Sculpted Horizon Alpine Mountains (carved strictly clear of ALL roads, bridge & buildings!)
+	_build_surrounding_alpine_hills()
+
+	# 6. Streetlife: Classic Wrought-Iron Lanterns, Bistro String Lights, Trees, Cafes & Props
 	_populate_street_lanterns_and_trees()
 	_commit_instanced_streetlife()
 	_build_festoon_string_lights()
 	_build_destructible_town_props()
 
-	# 6. Pre-Baked Zero-Cost Reflection Probes, World Boundary & Vaulted Collector Garage
+	# 7. World Boundary & Vaulted Collector Garage
 	_build_reflection_probes()
 	_build_perimeter_boundary()
 	_build_garage_showroom()
@@ -142,7 +143,28 @@ func get_traffic_network() -> Dictionary:
 			"out_edges": [] as Array[int],
 		})
 
-	# 9 Bidirectional European Streets (exact centerlines matching our visual roads!)
+	# 5 Metropolitan Suedstadt Plazas/Roundabouts (indices 6..10) matching country_road.gd!
+	var suedstadt_plazas: Array[Dictionary] = [
+		{"pos": Vector2(0.0, 1260.0),    "cr": 22.0, "ir": 0.0,  "rr": 12.0, "name": "Nordtor-Platz"},
+		{"pos": Vector2(0.0, 1620.0),    "cr": 32.0, "ir": 11.5, "rr": 21.5, "name": "Skyline-Platz"},
+		{"pos": Vector2(-185.0, 1620.0), "cr": 22.0, "ir": 6.2,  "rr": 14.0, "name": "West-Platz"},
+		{"pos": Vector2(185.0, 1620.0),  "cr": 22.0, "ir": 6.2,  "rr": 14.0, "name": "Ost-Platz"},
+		{"pos": Vector2(0.0, 1940.0),    "cr": 24.0, "ir": 7.4,  "rr": 15.5, "name": "Suedhafen-Platz"},
+	]
+	for i in range(suedstadt_plazas.size()):
+		var sp: Dictionary = suedstadt_plazas[i]
+		plaza_nodes.append({
+			"idx": plaza_nodes.size(),
+			"id": "suedstadt_%d" % i,
+			"name": str(sp["name"]),
+			"center": sp["pos"] as Vector2,
+			"cobble_r": float(sp["cr"]),
+			"island_r": float(sp["ir"]),
+			"ring_r": float(sp["rr"]),
+			"out_edges": [] as Array[int],
+		})
+
+	# Bidirectional European Streets (exact centerlines matching our visual roads!)
 	var street_defs: Array[Dictionary] = [
 		{"name": "Lindenallee",        "a": 1, "b": 0, "speed": 9.8,  "pts": [Vector3(6.0, 0.0, 155.0), Vector3(14.0, 0.0, 118.0), Vector3(3.0, 0.0, 82.0), Vector3(-7.0, 0.0, 50.0), Vector3(0.0, 0.0, 0.0)]},
 		{"name": "Rathausstrasse",     "a": 0, "b": 3, "speed": 10.6, "pts": [Vector3(0.0, 0.0, 0.0), Vector3(-22.0, 0.0, -14.0), Vector3(-54.0, 0.0, -46.0), Vector3(-66.0, 0.0, -90.0), Vector3(-56.0, 0.0, -134.0), Vector3(-32.0, 0.0, -162.0)]},
@@ -153,6 +175,48 @@ func get_traffic_network() -> Dictionary:
 		{"name": "WeinbergRingSued",   "a": 1, "b": 2, "speed": 13.8, "pts": [Vector3(6.0, 0.0, 155.0), Vector3(-76.0, 0.0, 166.0), Vector3(-148.0, 0.0, 132.0), Vector3(-174.0, 0.0, 86.0), Vector3(-158.0, 0.0, 38.0)]},
 		{"name": "WeinbergRingNord",   "a": 2, "b": 3, "speed": 13.8, "pts": [Vector3(-158.0, 0.0, 38.0), Vector3(-194.0, 0.0, -34.0), Vector3(-176.0, 0.0, -110.0), Vector3(-116.0, 0.0, -158.0), Vector3(-32.0, 0.0, -162.0)]},
 		{"name": "NordringPanorama",   "a": 3, "b": 4, "speed": 13.8, "pts": [Vector3(-32.0, 0.0, -162.0), Vector3(54.0, 0.0, -178.0), Vector3(138.0, 0.0, -152.0), Vector3(184.0, 0.0, -98.0), Vector3(162.0, 0.0, -26.0)]},
+		# --- Expanded Suedstadt Metropolis: Landstrasse + 220m Tunnel + Boulevards + Outer Rings ---
+		{"name": "LandstrasseSued", "a": 1, "b": 6, "speed": 15.5, "zone": "suedstadt", "pts": [
+			Vector3(6.0, 0.0, 155.0), Vector3(6.0, 0.0, 215.0), Vector3(22.0, 0.0, 310.0),
+			Vector3(72.0, 0.0, 430.0), Vector3(40.0, 0.0, 565.0), Vector3(-55.0, 0.0, 705.0),
+			Vector3(-60.0, 0.0, 845.0), Vector3(8.0, 0.0, 965.0), Vector3(40.0, 0.0, 1080.0),
+			Vector3(0.0, 0.0, 1180.0), Vector3(0.0, 0.0, 1260.0),
+		]},
+		{"name": "TunnelBoulevard", "a": 6, "b": 7, "speed": 14.0, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1260.0), Vector3(0.0, 0.0, 1320.0), Vector3(0.0, 0.0, 1430.0),
+			Vector3(0.0, 0.0, 1540.0), Vector3(0.0, 0.0, 1620.0),
+		]},
+		{"name": "SkylineBoulevardSued", "a": 7, "b": 10, "speed": 12.5, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1620.0), Vector3(0.0, 0.0, 1780.0), Vector3(0.0, 0.0, 1940.0),
+		]},
+		{"name": "QuerAlleeWest", "a": 8, "b": 7, "speed": 11.5, "zone": "suedstadt", "pts": [
+			Vector3(-185.0, 0.0, 1620.0), Vector3(-92.0, 0.0, 1620.0), Vector3(0.0, 0.0, 1620.0),
+		]},
+		{"name": "QuerAlleeOst", "a": 7, "b": 9, "speed": 11.5, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1620.0), Vector3(92.0, 0.0, 1620.0), Vector3(185.0, 0.0, 1620.0),
+		]},
+		{"name": "InnenAlleeNW", "a": 6, "b": 8, "speed": 11.5, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1260.0), Vector3(-104.0, 0.0, 1296.0), Vector3(-174.0, 0.0, 1412.0), Vector3(-185.0, 0.0, 1620.0),
+		]},
+		{"name": "InnenAlleeNO", "a": 6, "b": 9, "speed": 11.5, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1260.0), Vector3(104.0, 0.0, 1296.0), Vector3(174.0, 0.0, 1412.0), Vector3(185.0, 0.0, 1620.0),
+		]},
+		{"name": "InnenAlleeSW", "a": 8, "b": 10, "speed": 11.5, "zone": "suedstadt", "pts": [
+			Vector3(-185.0, 0.0, 1620.0), Vector3(-174.0, 0.0, 1788.0), Vector3(-104.0, 0.0, 1898.0), Vector3(0.0, 0.0, 1940.0),
+		]},
+		{"name": "InnenAlleeSO", "a": 9, "b": 10, "speed": 11.5, "zone": "suedstadt", "pts": [
+			Vector3(185.0, 0.0, 1620.0), Vector3(174.0, 0.0, 1788.0), Vector3(104.0, 0.0, 1898.0), Vector3(0.0, 0.0, 1940.0),
+		]},
+		{"name": "PanoramaWestring", "a": 6, "b": 10, "speed": 14.5, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1260.0), Vector3(-170.0, 0.0, 1272.0), Vector3(-305.0, 0.0, 1368.0),
+			Vector3(-345.0, 0.0, 1495.0), Vector3(-335.0, 0.0, 1620.0), Vector3(-345.0, 0.0, 1758.0),
+			Vector3(-295.0, 0.0, 1882.0), Vector3(-165.0, 0.0, 1942.0), Vector3(0.0, 0.0, 1940.0),
+		]},
+		{"name": "PanoramaOstring", "a": 6, "b": 10, "speed": 14.5, "zone": "suedstadt", "pts": [
+			Vector3(0.0, 0.0, 1260.0), Vector3(170.0, 0.0, 1272.0), Vector3(305.0, 0.0, 1368.0),
+			Vector3(345.0, 0.0, 1495.0), Vector3(335.0, 0.0, 1620.0), Vector3(345.0, 0.0, 1758.0),
+			Vector3(295.0, 0.0, 1882.0), Vector3(165.0, 0.0, 1942.0), Vector3(0.0, 0.0, 1940.0),
+		]},
 	]
 
 	var edges: Array[Dictionary] = []
@@ -164,14 +228,17 @@ func get_traffic_network() -> Dictionary:
 		var b_idx: int = int(sd["b"])
 		var spd: float = float(sd["speed"])
 		var sname: String = str(sd["name"])
+		var zone := str(sd.get("zone", "altstadt"))
 
 		var e_ab := _build_directed_lane_edge(edges.size(), sname + "_AB", a_idx, b_idx, fwd_pts, plaza_nodes, spd)
 		if not e_ab.is_empty():
+			e_ab["zone"] = zone
 			edges.append(e_ab)
 			(plaza_nodes[a_idx]["out_edges"] as Array).append(int(e_ab["id"]))
 
 		var e_ba := _build_directed_lane_edge(edges.size(), sname + "_BA", b_idx, a_idx, rev_pts, plaza_nodes, spd)
 		if not e_ba.is_empty():
+			e_ba["zone"] = zone
 			edges.append(e_ba)
 			(plaza_nodes[b_idx]["out_edges"] as Array).append(int(e_ba["id"]))
 
@@ -308,64 +375,144 @@ static func _point_to_segment_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
 # ==============================================================================
 # 1. MOONLIT VALLEY TERRAIN & ROLLING ALPINE HILLS
 # ==============================================================================
-func _build_valley_ground_and_hills() -> void:
+func _build_valley_ground() -> void:
 	var ground := StaticBody3D.new()
 	ground.name = "ValleyGround"
 	add_child(ground)
 
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(1300.0, 1.0, 1300.0)
+	shape.size = Vector3(1400.0, 1.0, 1400.0)
 	col.shape = shape
 	col.position = Vector3(0.0, -0.5, 0.0)
 	ground.add_child(col)
 
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(1300.0, 1300.0)
+	pm.size = Vector2(1400.0, 1400.0)
 	mi.mesh = pm
 	mi.material_override = MaterialLibrary.get_meadow_grass_material()
 	ground.add_child(mi)
 
-	# Rolling Moonlit Alpine Hills ringing the valley horizon (romantic framed backdrop!)
+
+func _build_surrounding_alpine_hills() -> void:
+	# Sculpted Ridged Alpine Mountain Range ringing the valley horizon — mathematically carved
+	# strictly clear of ALL roads, elevated Panoramastrasse bridge, plazas, chapel & townhouses!
 	var hills := Node3D.new()
 	hills.name = "SurroundingAlpineHills"
 	add_child(hills)
 
-	var hill_mat := MaterialLibrary.get_meadow_grass_material().duplicate() as StandardMaterial3D
-	hill_mat.albedo_color = Color(0.58, 0.68, 0.72)
-	hill_mat.uv1_scale = Vector3(16.0, 16.0, 1.0)
-	hill_mat.roughness = 0.96
-	hill_mat.metallic = 0.0
-	var ridge_mat := hill_mat.duplicate() as StandardMaterial3D
-	ridge_mat.albedo_color = Color(0.42, 0.50, 0.56)
+	# Build exclusion list covering every road, elevated bridge point, plaza & placed building!
+	var clear_zones: Array[Vector4] = []
+	for rinfo in _road_splines:
+		var rc: Curve3D = rinfo["curve"]
+		var rlen: float = float(rinfo["length"])
+		var rw_clear: float = float(rinfo["width"]) * 0.5 + 18.0
+		var steps := maxi(8, int(ceilf(rlen / 14.0)))
+		for si in range(steps + 1):
+			var sp := rc.sample_baked(rlen * float(si) / float(steps), true)
+			clear_zones.append(Vector4(sp.x, sp.z, 0.0, rw_clear))
+	for pp in _panorama_pass_samples:
+		clear_zones.append(Vector4(pp.x, pp.z, pp.y, 20.0))
+	for pl in _plazas:
+		var c2: Vector2 = pl["center"]
+		clear_zones.append(Vector4(c2.x, c2.y, 0.0, float(pl["terrace_r"]) + 16.0))
+	for pc in _placed_circles:
+		var p2: Vector2 = pc["pos"]
+		clear_zones.append(Vector4(p2.x, p2.y, 0.0, float(pc["r"]) + 14.0))
 
+	var mountain_mat := MaterialLibrary.get_meadow_grass_material()
+	# Outer alpine peaks placed safely outside the Altstadt & Panoramastrasse perimeter!
 	var hill_specs: Array[Array] = [
-		[Vector3(-340.0, -6.0, -290.0), 135.0, 52.0, hill_mat],
-		[Vector3(-120.0, -8.0, -345.0), 150.0, 62.0, hill_mat],
-		[Vector3(110.0, -8.0, -340.0), 145.0, 58.0, hill_mat],
-		[Vector3(345.0, -4.0, -255.0), 140.0, 68.0, ridge_mat],
-		[Vector3(395.0, -6.0, -45.0), 155.0, 64.0, hill_mat],
-		[Vector3(355.0, -6.0, 190.0), 140.0, 48.0, hill_mat],
-		[Vector3(140.0, -8.0, 345.0), 155.0, 44.0, hill_mat],
-		[Vector3(-155.0, -8.0, 340.0), 150.0, 46.0, hill_mat],
-		[Vector3(-365.0, -6.0, 175.0), 145.0, 54.0, hill_mat],
-		[Vector3(-385.0, -6.0, -65.0), 155.0, 58.0, ridge_mat],
-		# Scenic interior hill mound supporting the elevated Panoramastraße overlook!
-		[Vector3(282.0, -2.0, -76.0), 92.0, 22.0, hill_mat],
+		[Vector3(-440.0, -4.0, -375.0), 165.0, 86.0, 101],
+		[Vector3(-155.0, -4.0, -460.0), 175.0, 96.0, 202],
+		[Vector3(145.0,  -4.0, -455.0), 170.0, 92.0, 303],
+		[Vector3(455.0,  -4.0, -345.0), 165.0, 98.0, 404],
+		[Vector3(520.0,  -4.0, -65.0),  175.0, 94.0, 505],
+		[Vector3(465.0,  -4.0, 215.0),  160.0, 74.0, 606],
+		[Vector3(390.0,  -4.0, 415.0),  165.0, 66.0, 707],
+		[Vector3(-390.0, -4.0, 410.0),  165.0, 68.0, 808],
+		[Vector3(-460.0, -4.0, 210.0),  165.0, 78.0, 909],
+		[Vector3(-490.0, -4.0, -85.0),  175.0, 88.0, 1010],
+		# Scenic eastern ridge rising dramatically BEHIND the elevated curved Panoramastrasse bridge!
+		[Vector3(415.0,  -4.0, -175.0), 120.0, 58.0, 1111],
 	]
 	for hs in hill_specs:
+		var hpos: Vector3 = hs[0]
 		var hmi := MeshInstance3D.new()
-		var sph := SphereMesh.new()
-		sph.radius = float(hs[1])
-		sph.height = float(hs[2]) * 2.0
-		sph.radial_segments = 18
-		sph.rings = 8
-		hmi.mesh = sph
-		hmi.material_override = hs[3]
-		hmi.position = hs[0]
+		hmi.mesh = _build_sculpted_mountain_mesh(float(hs[1]), float(hs[2]), int(hs[3]), hpos, clear_zones)
+		hmi.material_override = mountain_mat
+		hmi.position = hpos
 		hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		hills.add_child(hmi)
+
+
+static func _build_sculpted_mountain_mesh(
+	radius: float,
+	peak_h: float,
+	seed_id: int,
+	world_pos: Vector3 = Vector3.ZERO,
+	clear_zones: Array[Vector4] = []
+) -> ArrayMesh:
+	var rings := 18
+	var segs := 36
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_id * 73 + 19
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.016
+	noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	noise.fractal_octaves = 4
+
+	var has_clear := not clear_zones.is_empty()
+	var grid: Array[Array] = []
+	for ri in range(rings + 1):
+		var u := float(ri) / float(rings) # 0 = apex, 1 = skirt
+		var row: Array[Vector3] = []
+		for si in range(segs + 1):
+			var a := (TAU * float(si)) / float(segs)
+			var r_mod := 1.0 + 0.20 * sin(a * 3.0 + float(seed_id)) + 0.12 * cos(a * 5.0 - float(seed_id) * 0.7)
+			var r := radius * u * r_mod
+			var px := cos(a) * r
+			var pz := sin(a) * r
+			var falloff := pow(cos(u * PI * 0.5), 1.45)
+			var ridge := (noise.get_noise_2d(px + float(seed_id) * 31.0, pz - float(seed_id) * 17.0) * 0.5 + 0.5)
+			var py := peak_h * falloff * lerpf(0.68, 1.22, ridge) * (1.0 - smoothstep(0.84, 1.0, u))
+
+			# Mathematical clearance carving: ZERO mountain terrain can EVER bury a road, bridge or building!
+			if has_clear and py > 0.05:
+				var wx := world_pos.x + px
+				var wz := world_pos.z + pz
+				var keep := 1.0
+				for cz in clear_zones:
+					var dx := wx - cz.x
+					var dz := wz - cz.y
+					var limit := cz.w + 26.0
+					if absf(dx) < limit and absf(dz) < limit:
+						var dist := sqrt(dx * dx + dz * dz)
+						if dist < limit:
+							var k := smoothstep(cz.w, limit, dist)
+							if k < keep:
+								keep = k
+								if keep <= 0.001:
+									break
+				py *= keep
+				if keep < 0.02:
+					py = minf(py, -2.5 - world_pos.y)
+			row.append(Vector3(px, py, pz))
+		grid.append(row)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ri in range(rings):
+		for si in range(segs):
+			var p00: Vector3 = grid[ri][si]
+			var p10: Vector3 = grid[ri][si + 1]
+			var p01: Vector3 = grid[ri + 1][si]
+			var p11: Vector3 = grid[ri + 1][si + 1]
+			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p01)
+			st.add_vertex(p00); st.add_vertex(p10); st.add_vertex(p11)
+	st.generate_normals()
+	return st.commit()
 
 
 # ==============================================================================
@@ -568,9 +715,8 @@ func _build_cobblestone_plazas() -> void:
 			b.add_cylinder(stone_mat, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.35, 0.0)), 1.05, 0.80, 1.4, 12, true)
 			b.commit_to_node(isl, "RoundaboutIsland", true, 260.0)
 
-			# Central classic cypress or ornamental tree + warm lantern light on each roundabout!
-			_cypress_trunks.append(Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 1.8, 0.0)))
-			_cypress_cones.append(Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 4.8, 0.0)))
+			# Central realistic alpine cypress on each roundabout island!
+			_tree_species_xfs[3].append(Transform3D(Basis(Vector3.UP, c2.x * 0.17).scaled(Vector3(1.05, 1.12, 1.05)), c3 + Vector3(0.0, 0.72, 0.0)))
 			_lantern_light_positions.append(c3 + Vector3(0.0, 5.4, 0.0))
 
 			var sb := StaticBody3D.new()
@@ -719,6 +865,7 @@ func _build_hillside_panorama_pass() -> void:
 	for si in range(steps + 1):
 		var d := minf(total_len, float(si) * (total_len / float(steps)))
 		var pt := curve.sample_baked(d, true)
+		_panorama_pass_samples.append(pt)
 		var fwd := (curve.sample_baked(minf(total_len, d + 1.5), true) - curve.sample_baked(maxf(0.0, d - 1.5), true))
 		var fwd_flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
 		var right := fwd_flat.cross(Vector3.UP).normalized()
@@ -751,28 +898,50 @@ func _build_hillside_panorama_pass() -> void:
 					"major": false,
 				})
 
-			# Classic low stone parapet walls & hillside support retaining masonry!
+			# True 3D sloped bridge frame so stone deck & parapets flow smoothly with ZERO steps through asphalt!
+			var seg_vec := pt - prev_pt
+			var seg_len_3d := seg_vec.length()
+			var fwd_3d := seg_vec / maxf(0.001, seg_len_3d)
+			var up_3d := right.cross(fwd_3d).normalized()
+			if up_3d.y < 0.0:
+				up_3d = -up_3d
+			var sloped_basis := Basis(right, up_3d, fwd_3d)
 			var mid := (prev_pt + pt) * 0.5
-			var seg_l := prev_pt.distance_to(pt) + 0.65
+			var seg_l := seg_len_3d + 0.45
 			var yaw := atan2(fwd_flat.x, fwd_flat.z)
-			if mid.y > 0.8:
-				wall_batch.add_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, mid.y * 0.5 - 0.25, mid.z)), Vector3(half_w * 2.05, mid.y + 0.5, seg_l), 0.22)
+			var min_y := minf(prev_pt.y, pt.y)
+
+			# Continuous sloped stone deck belly hugging cleanly 0.08m UNDER the asphalt ribbon
+			if mid.y > 0.35:
+				var deck_center := mid - up_3d * 0.36
+				wall_batch.add_box(stone_mat, Transform3D(sloped_basis, deck_center), Vector3(half_w * 2.18, 0.56, seg_l), 0.22)
+				# Continuous sloped left & right stone parapet balustrades (NEVER protruding onto asphalt!)
 				for side_v in [-1.0, 1.0]:
 					var side: float = float(side_v)
-					var ppos: Vector3 = mid + right * (side * (half_w + 0.35)) + Vector3(0.0, 0.45, 0.0)
-					wall_batch.add_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), ppos), Vector3(0.55, 0.92, seg_l), 0.35)
+					var ppos: Vector3 = mid + right * (side * (half_w + 0.36)) + up_3d * 0.42
+					wall_batch.add_box(stone_mat, Transform3D(sloped_basis, ppos), Vector3(0.56, 0.92, seg_l), 0.35)
+			# Solid vertical stone retaining masonry strictly BELOW min_y - 0.30 (0% chance of poking through road!)
+			if min_y > 0.65:
+				var wall_h := min_y - 0.25
+				wall_batch.add_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, wall_h * 0.5, mid.z)), Vector3(half_w * 2.02, wall_h, prev_pt.distance_to(pt) + 0.55), 0.22)
+				if si % 4 == 0 and min_y > 2.2:
+					for side_v in [-1.0, 1.0]:
+						var side: float = float(side_v)
+						var pil_pos: Vector3 = Vector3(mid.x, wall_h * 0.5, mid.z) + right * (side * (half_w + 0.52))
+						wall_batch.add_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), pil_pos), Vector3(0.75, wall_h + 0.25, 1.25), 0.28)
 			if si % 5 == 0 and mid.y > 1.5:
-				var lpos := mid - right * (half_w + 0.5)
+				var lpos := mid - right * (half_w + 0.36) + Vector3(0.0, 0.85, 0.0)
 				_lantern_transforms.append(Transform3D(Basis(Vector3.UP, yaw), lpos))
 				if si % 10 == 0:
 					_lantern_light_positions.append(lpos + Vector3(0.0, 4.8, 0.0))
 
-			# Romantic cypresses lining the scenic alpine curves!
+			# Grounded alpine cypresses framing the outer viaduct foot (ZERO floating mid-air trees!)
 			if si % 3 == 0:
-				var cpos := mid + right * (half_w + 4.5)
-				cpos.y = maxf(0.0, mid.y - 1.5)
-				_cypress_trunks.append(Transform3D(Basis.IDENTITY, cpos + Vector3(0.0, 1.2, 0.0)))
-				_cypress_cones.append(Transform3D(Basis.IDENTITY, cpos + Vector3(0.0, 4.4, 0.0)))
+				var cpos := Vector3(mid.x, 0.0, mid.z) + right * (half_w + 5.8)
+				if not is_point_on_road_or_plaza(Vector2(cpos.x, cpos.z), 4.0):
+					var cyaw := float(si) * 1.15
+					var csc := 1.05 + float(si % 3) * 0.18
+					_tree_species_xfs[3].append(Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3(csc, csc * 1.12, csc)), cpos))
 
 		prev_pt = pt
 		prev_l = cur_l
@@ -821,14 +990,14 @@ func _build_landmarks_and_services() -> void:
 	_reserve_circle(Vector2(-66.0, -90.0), 24.0, "StadttorViadukt")
 	reverb_zones.append({
 		"aabb": viaduct_aabb,
-		"wet": 0.56,
-		"room_size": 0.84,
-		"damping": 0.24,
+		"wet": 0.54,
+		"room_size": 0.85,
+		"damping": 0.14,
 	})
 
 	# 4. 3 Classic European Coachhouse Repair Workshops ("Meisterwerkstätten")!
 	var ws_specs: Array[Dictionary] = [
-		{"name": "MEISTERWERKSTATT AM SÜDTOR", "pos": Vector3(26.5, 0.0, 108.0),   "yaw": -PI * 0.52, "radius": 11.0},
+		{"name": "MEISTERWERKSTATT AM SÜDTOR", "pos": Vector3(29.5, 0.0, 108.0),   "yaw": -PI * 0.52, "radius": 11.5},
 		{"name": "GARAGE WEINMARKT 24H",       "pos": Vector3(-134.0, 0.0, 64.0),  "yaw": -2.45,      "radius": 11.0},
 		{"name": "ALTE MÜHLE SERVICE",         "pos": Vector3(114.0, 0.0, 112.0),  "yaw": 0.65,       "radius": 11.5},
 	]
@@ -838,11 +1007,11 @@ func _build_landmarks_and_services() -> void:
 		repair_workshops.append({"name": str(ws["name"]), "pos": wp, "radius": float(ws["radius"])})
 		_reserve_circle(Vector2(wp.x, wp.z), 10.5, str(ws["name"]))
 
-	# 5. 3 Classic European Roadside Fuel Canopies (Nitro Refill!)
+	# 5. 3 Classic European Roadside Fuel Stations (Nitro Refill — strictly clear of ALL roads & sidewalks!)
 	var gs_specs: Array[Array] = [
-		[Vector3(-124.0, 0.0, 142.0), 0.45],
-		[Vector3(122.0, 0.0, -142.0), -2.45],
-		[Vector3(190.0, 0.0, 24.0), -PI * 0.5],
+		[Vector3(-118.0, 0.0, 128.0), -0.45], # Clean roadside forecourt off WeinbergRingWest (~14m clear of asphalt!)
+		[Vector3(120.0, 0.0, -138.0), -2.70],
+		[Vector3(196.0, 0.0, 24.0), -PI * 0.5],
 	]
 	for gsp in gs_specs:
 		var gp: Vector3 = gsp[0]
@@ -863,6 +1032,12 @@ func _build_landmarks_and_services() -> void:
 	lm_root.add_child(player_home)
 	player_home.build_home(Vector3(-9.5, 0.0, 108.0), PI * 0.44)
 	_reserve_circle(Vector2(-9.5, 108.0), 14.5, "PlayerHome")
+
+	# 8. 4 Walkable Living City Venues (Cafe Lindenhof, Midnight Tuning, Skyline Bar, Skyline Auto-Galerie)!
+	walkable_venues = WalkableVenues.new()
+	walkable_venues.name = "WalkableVenues"
+	lm_root.add_child(walkable_venues)
+	walkable_venues.build_all(self)
 
 
 # ==============================================================================
@@ -1077,31 +1252,22 @@ func _populate_street_lanterns_and_trees() -> void:
 		var tp2 := Vector2(cos(ang) * r, sin(ang) * r)
 		if is_point_on_road_or_plaza(tp2, 5.5) or not _is_clear_of_placed_objects(tp2, 3.0, 0.9):
 			continue
-		if rng.randf() < 0.42:
-			var sc := rng.randf_range(0.85, 1.45)
-			_cypress_trunks.append(Transform3D(Basis.IDENTITY.scaled(Vector3(sc, sc, sc)), Vector3(tp2.x, 1.0 * sc, tp2.y)))
-			_cypress_cones.append(Transform3D(Basis.IDENTITY.scaled(Vector3(sc, sc, sc)), Vector3(tp2.x, 4.2 * sc, tp2.y)))
+		if rng.randf() < 0.40:
+			var sc := rng.randf_range(0.85, 1.48)
+			var rot := rng.randf_range(0.0, TAU)
+			_tree_species_xfs[3].append(Transform3D(Basis(Vector3.UP, rot).scaled(Vector3(sc, sc * rng.randf_range(0.95, 1.15), sc)), Vector3(tp2.x, 0.0, tp2.y)))
 		else:
-			_add_multi_canopy_tree(Vector3(tp2.x, 0.0, tp2.y), rng.randf_range(0.95, 1.45), i % 3, rng)
+			_add_multi_canopy_tree(Vector3(tp2.x, 0.0, tp2.y), rng.randf_range(0.92, 1.42), i % 3, rng)
 		_reserve_circle(tp2, 2.8)
 
 
-func _add_multi_canopy_tree(pos: Vector3, sc: float, color_idx: int, rng: RandomNumberGenerator) -> void:
+func _add_multi_canopy_tree(pos: Vector3, sc: float, species_idx: int, rng: RandomNumberGenerator) -> void:
 	var rot := rng.randf_range(0.0, TAU)
-	var b := Basis(Vector3.UP, rot)
-	_tree_trunks.append(Transform3D(b.scaled(Vector3(sc, sc, sc)), pos + Vector3(0.0, 1.85 * sc, 0.0)))
-	# 4 layered smooth organic foliage lobes per tree -> lush natural European linden/chestnut crown!
-	var lobes: Array[Array] = [
-		[Vector3(0.0, 4.45, 0.0),    Vector3(2.25, 1.75, 2.25)],
-		[Vector3(-1.05, 3.85, 0.65), Vector3(1.65, 1.35, 1.65)],
-		[Vector3(0.98, 3.95, -0.58), Vector3(1.70, 1.40, 1.60)],
-		[Vector3(0.25, 5.15, 0.35),  Vector3(1.45, 1.20, 1.45)],
-	]
-	var bucket: Array = _tree_canopies[color_idx % 3]
-	for lb in lobes:
-		var lp: Vector3 = b * ((lb[0] as Vector3) * sc) + pos
-		var ls: Vector3 = (lb[1] as Vector3) * sc
-		bucket.append(Transform3D(b.scaled(ls), lp))
+	var tilt_x := rng.randf_range(-0.04, 0.04)
+	var tilt_z := rng.randf_range(-0.04, 0.04)
+	var sy := sc * rng.randf_range(0.94, 1.12)
+	var b := Basis.from_euler(Vector3(tilt_x, rot, tilt_z)).scaled(Vector3(sc, sy, sc))
+	_tree_species_xfs[posmod(species_idx, 3)].append(Transform3D(b, pos))
 
 
 func _commit_instanced_streetlife() -> void:
@@ -1163,48 +1329,18 @@ func _commit_instanced_streetlife() -> void:
 		life_root.add_child(ol)
 		_lantern_lights.append(ol)
 
-	# 2. Multi-Canopy Linden & Chestnut Trees (4 MultiMesh draw calls total!)
-	if not _tree_trunks.is_empty():
-		var trunk_m := CylinderMesh.new()
-		trunk_m.top_radius = 0.14
-		trunk_m.bottom_radius = 0.28
-		trunk_m.height = 3.7
-		trunk_m.radial_segments = 9
-		trunk_m.material = MaterialLibrary.get_bark_material()
-		_make_multimesh(life_root, "TreeTrunks", trunk_m, _tree_trunks, false, 260.0)
-
-		for ci in range(3):
-			var arr: Array = _tree_canopies[ci]
-			if arr.is_empty():
-				continue
-			var sph := SphereMesh.new()
-			sph.radius = 1.0
-			sph.height = 2.0
-			sph.radial_segments = 12
-			sph.rings = 7
-			sph.material = MaterialLibrary.get_foliage_material(ci)
-			var typed: Array[Transform3D] = []
-			for t in arr:
-				typed.append(t)
-			_make_multimesh(life_root, "TreeCanopies_%d" % ci, sph, typed, false, 280.0)
-
-	# 3. Mediterranean / Alpine Cypress Trees (2 MultiMesh draw calls total!)
-	if not _cypress_trunks.is_empty():
-		var c_tr := CylinderMesh.new()
-		c_tr.top_radius = 0.12
-		c_tr.bottom_radius = 0.22
-		c_tr.height = 2.0
-		c_tr.radial_segments = 8
-		c_tr.material = MaterialLibrary.get_bark_material()
-		_make_multimesh(life_root, "CypressTrunks", c_tr, _cypress_trunks, false, 260.0)
-
-		var c_co := CylinderMesh.new()
-		c_co.top_radius = 0.15
-		c_co.bottom_radius = 1.15
-		c_co.height = 6.2
-		c_co.radial_segments = 10
-		c_co.material = MaterialLibrary.get_foliage_material(2)
-		_make_multimesh(life_root, "CypressCones", c_co, _cypress_cones, false, 320.0)
+	# 2. Photorealistic Multi-Branching European Trees & Layered-Bough Cypresses (4 MultiMesh draw calls total!)
+	var species_names := ["RealisticLindenTrees", "RealisticMapleTrees", "RealisticBeechTrees", "RealisticAlpineCypresses"]
+	for si in range(4):
+		var raw_arr: Array = _tree_species_xfs[si]
+		if raw_arr.is_empty():
+			continue
+		var typed: Array[Transform3D] = []
+		for t in raw_arr:
+			typed.append(t as Transform3D)
+		var tree_mesh := RealisticTreeBuilder.get_tree_mesh(si)
+		# Real dappled alpha-tested leaf shadows on roads, facades & cars!
+		_make_multimesh(life_root, species_names[si], tree_mesh, typed, true, 320.0)
 
 	# 4. Outdoor Cafe Bistro Tables, Chairs, Warm Table Candles & Park Benches (batched cleanly!)
 	if not _bistro_table_positions.is_empty() or not _bench_transforms.is_empty():
@@ -1236,6 +1372,104 @@ func _commit_instanced_streetlife() -> void:
 				b.add_box(iron, bxf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.25, 0.0)), Vector3(0.08, 0.48, 0.46), 0.5)
 
 		b.commit_to_node(life_root, "CafesAndBenches", false, 145.0)
+
+	# 5. Real-World Urban Road Infrastructure (Manhole Covers, Curbside Storm Drains & Pedestrian Crosswalks!)
+	_build_urban_road_infrastructure(life_root)
+
+
+func _build_urban_road_infrastructure(parent: Node3D) -> void:
+	var manhole_xfs: Array[Transform3D] = []
+	var drain_xfs: Array[Transform3D] = []
+	var crosswalk_xfs: Array[Transform3D] = []
+
+	for rinfo in _road_splines:
+		var curve: Curve3D = rinfo["curve"]
+		var total_len: float = float(rinfo["length"])
+		var half_w: float = float(rinfo["width"]) * 0.5
+		var dist := 18.0
+		var idx := 0
+		while dist < total_len - 18.0:
+			var pt := curve.sample_baked(dist, true)
+			var fwd := (curve.sample_baked(minf(total_len, dist + 1.5), true) - curve.sample_baked(maxf(0.0, dist - 1.5), true))
+			fwd.y = 0.0
+			fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.FORWARD
+			var right := fwd.cross(Vector3.UP).normalized()
+			var yaw := atan2(fwd.x, fwd.z)
+
+			# Skip inside plaza cobble circles
+			var in_plaza := false
+			for pl in _plazas:
+				if Vector2(pt.x, pt.z).distance_to(pl["center"]) < float(pl["cobble_r"]) + 2.5:
+					in_plaza = true
+					break
+			if not in_plaza:
+				# Cast-iron sewer manhole cover offset inside right/left lane
+				if idx % 2 == 0:
+					var side_m := 1.0 if (idx % 4 == 0) else -1.0
+					var mp := Vector3(pt.x, 0.036, pt.z) + right * (side_m * (half_w * 0.42))
+					manhole_xfs.append(Transform3D(Basis(Vector3.UP, yaw), mp))
+				# Roadside storm drain grate tucked flush against the stone curb
+				for side_d in [-1.0, 1.0]:
+					var sf: float = float(side_d)
+					var dp: Vector3 = Vector3(pt.x, 0.036, pt.z) + right * (sf * (half_w - 0.34))
+					drain_xfs.append(Transform3D(Basis(Vector3.UP, yaw), dp))
+
+			dist += 24.0
+			idx += 1
+
+		# Weathered pedestrian crosswalk stripes near both plaza approaches of every street!
+		for end_d in [26.0, total_len - 26.0]:
+			if end_d <= 10.0 or end_d >= total_len - 10.0:
+				continue
+			var pt := curve.sample_baked(end_d, true)
+			var in_plaza := false
+			for pl in _plazas:
+				if Vector2(pt.x, pt.z).distance_to(pl["center"]) < float(pl["cobble_r"]) + 1.8:
+					in_plaza = true
+					break
+			if in_plaza:
+				continue
+			var fwd := (curve.sample_baked(minf(total_len, end_d + 1.5), true) - curve.sample_baked(maxf(0.0, end_d - 1.5), true))
+			fwd.y = 0.0
+			fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.FORWARD
+			var right := fwd.cross(Vector3.UP).normalized()
+			var yaw := atan2(fwd.x, fwd.z)
+			var bars := maxi(4, int(floor((half_w * 2.0 - 1.4) / 1.05)))
+			for bi in range(bars):
+				var lat := -((float(bars) - 1.0) * 0.5) * 1.05 + float(bi) * 1.05
+				var cp := Vector3(pt.x, 0.034, pt.z) + right * lat
+				crosswalk_xfs.append(Transform3D(Basis(Vector3.UP, yaw), cp))
+
+	var cast_iron := StandardMaterial3D.new()
+	cast_iron.albedo_color = Color(0.16, 0.165, 0.175)
+	cast_iron.metallic = 0.78
+	cast_iron.roughness = 0.56
+
+	if not manhole_xfs.is_empty():
+		var mh := CylinderMesh.new()
+		mh.top_radius = 0.36
+		mh.bottom_radius = 0.38
+		mh.height = 0.014
+		mh.radial_segments = 14
+		mh.material = cast_iron
+		_make_multimesh(parent, "RoadManholeCovers", mh, manhole_xfs, false, 115.0)
+
+	if not drain_xfs.is_empty():
+		var dg := BoxMesh.new()
+		dg.size = Vector3(0.42, 0.012, 0.62)
+		dg.material = cast_iron
+		_make_multimesh(parent, "RoadStormDrains", dg, drain_xfs, false, 105.0)
+
+	if not crosswalk_xfs.is_empty():
+		var cw_mat := StandardMaterial3D.new()
+		cw_mat.albedo_color = Color(0.76, 0.78, 0.80, 0.82)
+		cw_mat.roughness = 0.68
+		cw_mat.metallic = 0.0
+		cw_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var cw_m := BoxMesh.new()
+		cw_m.size = Vector3(0.48, 0.008, 2.85)
+		cw_m.material = cw_mat
+		_make_multimesh(parent, "PedestrianCrosswalks", cw_m, crosswalk_xfs, false, 160.0)
 
 
 func _make_multimesh(parent: Node3D, node_name: String, mesh: Mesh, xfs: Array[Transform3D], shadows: bool, vis_end: float) -> void:
@@ -1293,19 +1527,22 @@ func _build_destructible_town_props() -> void:
 	add_child(props)
 
 	var spots: Array[Array] = [
-		[DestructibleProp.PropType.BOLLARD, Vector3(-8.5, 0.16, 48.0)],
-		[DestructibleProp.PropType.BOLLARD, Vector3(-8.5, 0.16, 45.0)],
+		[DestructibleProp.PropType.BOLLARD, Vector3(-15.8, 0.16, 48.0)],
+		[DestructibleProp.PropType.BOLLARD, Vector3(-15.8, 0.16, 45.0)],
 		[DestructibleProp.PropType.BOLLARD, Vector3(8.5, 0.16, 48.0)],
 		[DestructibleProp.PropType.BOLLARD, Vector3(8.5, 0.16, 45.0)],
-		[DestructibleProp.PropType.STREET_SIGN, Vector3(11.5, 0.16, 76.0)],
-		[DestructibleProp.PropType.TRASH_BIN, Vector3(-10.5, 0.16, 78.0)],
-		[DestructibleProp.PropType.TRAFFIC_CONE, Vector3(20.0, 0.04, 102.0)],
-		[DestructibleProp.PropType.TRAFFIC_CONE, Vector3(20.0, 0.04, 105.0)],
+		[DestructibleProp.PropType.STREET_SIGN, Vector3(12.2, 0.16, 76.0)],
+		[DestructibleProp.PropType.TRASH_BIN, Vector3(-11.2, 0.16, 78.0)],
+		[DestructibleProp.PropType.TRAFFIC_CONE, Vector3(22.5, 0.04, 102.0)],
+		[DestructibleProp.PropType.TRAFFIC_CONE, Vector3(22.5, 0.04, 105.0)],
 	]
 	for sp in spots:
+		var spos: Vector3 = sp[1] as Vector3
+		if is_point_on_road_or_plaza(Vector2(spos.x, spos.z), 0.6):
+			continue
 		var p := DestructibleProp.new()
 		props.add_child(p)
-		p.setup(int(sp[0]), sp[1] as Vector3, 0.0)
+		p.setup(int(sp[0]), spos, 0.0)
 
 
 # ==============================================================================
@@ -1324,7 +1561,6 @@ func _build_perimeter_boundary() -> void:
 	add_child(bounds)
 	var specs: Array[Array] = [
 		[Vector3(0, 12, -310), Vector3(720, 28, 4)],
-		[Vector3(0, 12, 310),  Vector3(720, 28, 4)],
 		[Vector3(-320, 12, 0), Vector3(4, 28, 660)],
 		[Vector3(350, 12, 0),  Vector3(4, 28, 660)],
 	]

@@ -12,6 +12,7 @@ var police_manager: PoliceManager
 var traffic_manager: TrafficManager
 var delivery_manager: DeliveryManager
 var env_controller: EnvironmentController
+var world_director: WorldDirector
 var parked_world_nodes: Dictionary = {}
 var on_foot_mode: bool = false
 
@@ -416,7 +417,9 @@ func _process(delta: float) -> void:
 		_fps_label.add_theme_color_override("font_color", UITheme.COL_GREEN if fps >= 50 else (UITheme.COL_CYAN if fps >= 30 else UITheme.COL_PINK))
 
 	if _clock_weather_label and env_controller:
-		_clock_weather_label.text = "%s · %s · %s  [T/U]" % [
+		var wd_short := NPCDatabase.WEEKDAY_SHORT[posmod(GameState.current_weekday, 7)]
+		_clock_weather_label.text = "%s %s · %s · %s  [T/U]" % [
+			wd_short,
 			env_controller.get_formatted_clock(),
 			env_controller.get_period_label().to_upper(),
 			env_controller.get_weather_label().to_upper(),
@@ -554,6 +557,7 @@ func _process(delta: float) -> void:
 		_minimap_ctrl.police_manager = police_manager
 		_minimap_ctrl.traffic_manager = traffic_manager
 		_minimap_ctrl.delivery_manager = delivery_manager
+		_minimap_ctrl.world_director = world_director
 		_minimap_ctrl.parked_world_nodes = parked_world_nodes
 		_minimap_ctrl.queue_redraw()
 
@@ -579,6 +583,7 @@ class _MinimapCanvas extends Control:
 	var police_manager: PoliceManager
 	var traffic_manager: TrafficManager
 	var delivery_manager: DeliveryManager
+	var world_director: WorldDirector
 	var parked_world_nodes: Dictionary = {}
 
 	func _draw() -> void:
@@ -635,6 +640,25 @@ class _MinimapCanvas extends Control:
 					hp2 + Vector2(-6.0, -1.0),
 				])
 				draw_colored_polygon(roof_tri, Color(0.95, 0.36, 0.26))
+
+			# Walkable Living City Venues (Cafes, Tuning Lounge, Skyline Bar, Auto-Galerie) — warm teal squares!
+			if city_builder.walkable_venues:
+				for vid in city_builder.walkable_venues.venues.keys():
+					var vc: Vector3 = city_builder.walkable_venues.venues[vid]["center"]
+					var vp2 := (Vector2(vc.x, vc.z) - p_pos) * scale_m + c
+					if Rect2(Vector2.ZERO, size).has_point(vp2):
+						draw_rect(Rect2(vp2 - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.28, 0.88, 0.92))
+
+		# Active Living City Dynamic Event / Mission Beacon (pulsing violet/pink marker clamped to edge!)
+		if world_director:
+			var evm := world_director.get_active_event_marker()
+			if not evm.is_empty():
+				var ep3: Vector3 = evm["pos"]
+				var ep2 := (Vector2(ep3.x, ep3.z) - p_pos) * scale_m + c
+				ep2 = ep2.clamp(Vector2(8, 8), size - Vector2(8, 8))
+				var ecol: Color = evm["color"]
+				draw_circle(ep2, 6.4, ecol)
+				draw_circle(ep2, 2.8, Color.WHITE)
 
 		# Active Delivery Drop-Off Beacon (bright gold pulsing ring)
 		if delivery_manager and delivery_manager.delivery_active:

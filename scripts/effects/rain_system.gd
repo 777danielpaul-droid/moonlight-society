@@ -38,12 +38,13 @@ func _build_rain() -> void:
 	_particles.process_material = _process_mat
 
 	var streak := QuadMesh.new()
-	streak.size = Vector2(0.025, 0.88)
+	streak.size = Vector2(0.014, 1.05)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.68, 0.84, 1.0, 0.36)
+	# Photographic subtle translucent silver-white rain streaks (never thick bright neon cyan!)
+	mat.albedo_color = Color(0.84, 0.88, 0.94, 0.24)
 	mat.emission_enabled = true
-	mat.emission = Color(0.42, 0.66, 0.95)
-	mat.emission_energy_multiplier = 0.68
+	mat.emission = Color(0.68, 0.74, 0.84)
+	mat.emission_energy_multiplier = 0.28
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y

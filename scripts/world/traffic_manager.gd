@@ -42,41 +42,51 @@ func build_traffic() -> void:
 	_rng.seed = 202709
 	var player_spawn := city_builder.player_default_spawn
 
-	# Spawn 14 NPCs (7 VW Atlas Cross Sport 2025 + 7 2013 Audi RS4 Avant) across distinct street edges!
-	var desired_count := mini(14, edges.size())
+	# 14 NPCs in der Altstadt + 6 weitere auf dem Suedstadt-Rundkurs inkl. Landstrasse!
+	var altstadt: Array[Dictionary] = []
+	var suedstadt: Array[Dictionary] = []
+	for e in edges:
+		if str(e.get("zone", "altstadt")) == "suedstadt":
+			suedstadt.append(e)
+		else:
+			altstadt.append(e)
+	var groups: Array = [[altstadt, 14], [suedstadt, 6]]
 	var spawned := 0
-	for ei in range(edges.size()):
-		if spawned >= desired_count:
-			break
-		var edge: Dictionary = edges[ei]
-		var curve: Curve3D = edge["curve"]
-		var elen: float = float(edge["length"])
-		if elen < 26.0:
-			continue
+	for group in groups:
+		var pool: Array[Dictionary] = group[0]
+		var want: int = mini(int(group[1]), pool.size())
+		for k in range(want):
+			var pe := (k * pool.size() / want) % pool.size()
+			var edge: Dictionary = pool[pe]
+			var ei: int = int(edge["id"])
+			var curve: Curve3D = edge["curve"]
+			var elen: float = float(edge["length"])
+			if elen < 26.0:
+				continue
 
-		var start_d := clampf(elen * (0.30 + float(spawned % 3) * 0.18), 10.0, elen - 18.0)
-		var pt := curve.sample_baked(start_d, true)
-		if pt.distance_to(player_spawn) < 20.0:
-			start_d = clampf(start_d + 36.0, 10.0, elen - 18.0)
-			pt = curve.sample_baked(start_d, true)
+			var start_d := clampf(elen * (0.30 + float(k % 3) * 0.18), 10.0, elen - 18.0)
+			var pt := curve.sample_baked(start_d, true)
+			if pt.distance_to(player_spawn) < 20.0:
+				start_d = clampf(start_d + 36.0, 10.0, elen - 18.0)
+				pt = curve.sample_baked(start_d, true)
 
-		var pt_ahead := curve.sample_baked(minf(elen, start_d + 3.5), true)
-		var fwd := pt_ahead - pt
-		fwd.y = 0.0
-		var yaw := atan2(-fwd.x, -fwd.z) if fwd.length_squared() > 0.001 else 0.0
+			var pt_ahead := curve.sample_baked(minf(elen, start_d + 3.5), true)
+			var fwd := pt_ahead - pt
+			fwd.y = 0.0
+			var yaw := atan2(-fwd.x, -fwd.z) if fwd.length_squared() > 0.001 else 0.0
 
-		var m_id := "vw_atlas" if (spawned % 2 == 0) else "audi_rs4"
-		var tc := TrafficCar.new()
-		tc.name = "NPC_%s_%d" % [m_id, spawned]
-		add_child(tc)
-		tc.setup(m_id, spawned, _rng.randf_range(0.92, 1.08))
-		tc.nav_state = TrafficCar.NavState.ROAD
-		tc.current_edge_id = ei
-		tc.edge_dist = start_d
-		tc.reset_to_pose(pt, yaw, true)
-		tc.impact_occurred.connect(_on_npc_impact)
-		traffic_cars.append(tc)
-		spawned += 1
+			var m_id := "vw_atlas" if (spawned % 2 == 0) else "audi_rs4"
+			var tc := TrafficCar.new()
+			tc.name = "NPC_%s_%d" % [m_id, spawned]
+			add_child(tc)
+			tc.setup(m_id, spawned, _rng.randf_range(0.92, 1.08))
+			tc.nav_state = TrafficCar.NavState.ROAD
+			tc.current_edge_id = ei
+			tc.edge_dist = start_d
+			tc.reset_to_pose(pt, yaw, true)
+			tc.impact_occurred.connect(_on_npc_impact)
+			traffic_cars.append(tc)
+			spawned += 1
 
 
 func _on_npc_impact(world_pos: Vector3, intensity: float) -> void:

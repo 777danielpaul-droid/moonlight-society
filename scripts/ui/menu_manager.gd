@@ -108,8 +108,8 @@ func _build_start_screen() -> void:
 	box.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	box.offset_left = 48
 	box.offset_right = 440
-	box.offset_top = -255
-	box.offset_bottom = 255
+	box.offset_top = -285
+	box.offset_bottom = 285
 	box.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_PINK, Color(0.03, 0.03, 0.075, 0.84), 16, 2))
 	_start_panel.add_child(box)
 
@@ -158,11 +158,31 @@ func _build_start_screen() -> void:
 	b_settings.pressed.connect(func(): show_settings_menu(true))
 	vb.add_child(b_settings)
 
+	vb.add_child(_make_restart_button(15))
+
 	var b_quit := Button.new()
 	b_quit.text = "SPIEL BEENDEN"
 	UITheme.style_button(b_quit, UITheme.COL_PINK, 15)
 	b_quit.pressed.connect(func(): get_tree().quit())
 	vb.add_child(b_quit)
+
+
+## Button "Spiel neu starten": erst der zweite Klick loescht den Spielstand.
+func _make_restart_button(font_size: int) -> Button:
+	var b := Button.new()
+	b.text = "SPIEL NEU STARTEN"
+	UITheme.style_button(b, UITheme.COL_PINK, font_size)
+	b.pressed.connect(func():
+		if b.text == "SPIEL NEU STARTEN":
+			b.text = "SICHER? NOCHMAL KLICKEN"
+			return
+		GameState.reset_progress()
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+	)
+	b.visibility_changed.connect(func(): b.text = "SPIEL NEU STARTEN")
+	b.mouse_exited.connect(func(): b.text = "SPIEL NEU STARTEN")
+	return b
 
 
 func _build_pause_menu() -> void:
@@ -176,8 +196,8 @@ func _build_pause_menu() -> void:
 	card.set_anchors_preset(Control.PRESET_CENTER)
 	card.offset_left = -210
 	card.offset_right = 210
-	card.offset_top = -245
-	card.offset_bottom = 245
+	card.offset_top = -270
+	card.offset_bottom = 270
 	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_CYAN, UITheme.COL_BG_SOLID, 16, 2))
 	_pause_panel.add_child(card)
 
@@ -195,6 +215,7 @@ func _build_pause_menu() -> void:
 	_add_pause_btn(vb, "AKTIVES RENNEN ABBRECHEN", UITheme.COL_PINK, _on_pause_cancel_race)
 	_add_pause_btn(vb, "EINSTELLUNGEN", UITheme.COL_CYAN, func(): show_settings_menu(false))
 	_add_pause_btn(vb, "HAUPTMENUE", UITheme.COL_VIOLET, func(): main_menu_requested.emit())
+	vb.add_child(_make_restart_button(15))
 
 
 func _add_pause_btn(parent: VBoxContainer, label_txt: String, accent: Color, cb: Callable) -> void:

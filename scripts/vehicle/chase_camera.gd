@@ -59,13 +59,15 @@ var _cinematic_time: float = 0.0
 var _cockpit_look_yaw: float = 0.0
 var _cockpit_head_z: float = 0.0
 var _cockpit_head_roll: float = 0.0
+var _smooth_accel_g: float = 0.0
+var _prev_fwd_spd: float = 0.0
 var _initialized: bool = false
 
 
 func _ready() -> void:
-	fov = 68.0
-	near = 0.45
-	far = 850.0
+	fov = 58.0
+	near = 0.40
+	far = 920.0
 	current = true
 
 
@@ -262,28 +264,35 @@ func _physics_process(delta: float) -> void:
 	var target_swing := clampf(target_car.lateral_speed * 0.09, -1.4, 1.4)
 	_drift_swing = lerpf(_drift_swing, target_swing, 1.0 - exp(-5.0 * delta))
 
+	# Natural automotive longitudinal G-force surge (camera eases back on hard acceleration, leans in on braking!)
+	var raw_accel_g := clampf((target_car.forward_speed - _prev_fwd_spd) / maxf(delta, 0.001), -24.0, 24.0)
+	_prev_fwd_spd = target_car.forward_speed
+	_smooth_accel_g = lerpf(_smooth_accel_g, raw_accel_g, 1.0 - exp(-5.5 * delta))
+	var g_pull := clampf(_smooth_accel_g * 0.022, -0.35, 0.42)
+
 	var desired_pos := car_pos
 	var desired_look := car_pos + smooth_fwd * 4.5 + Vector3(0.0, 0.85, 0.0)
-	var target_fov := 68.0
+	var target_fov := 58.0
 
 	match current_mode:
 		CameraMode.CHASE_DYNAMIC:
-			var dist := lerpf(5.3, 6.2, speed_ratio) + (0.65 if target_car.nitro_active else 0.0)
-			var height := lerpf(1.88, 1.62, speed_ratio)
-			desired_pos = car_pos + _smooth_back * dist + Vector3(0.0, height, 0.0) + smooth_right * (_drift_swing * 0.45)
-			desired_look = car_pos + smooth_fwd * (5.0 + speed_ratio * 3.5) + Vector3(0.0, 0.82, 0.0) + smooth_right * (_drift_swing * 0.35)
-			target_fov = lerpf(68.0, 89.0, speed_ratio) + (10.0 if target_car.nitro_active else 0.0)
+			# Photographic cinema lens framing (56 deg idle -> 72 deg at 300+ km/h — natural proportions!)
+			var dist := lerpf(5.05, 5.85, speed_ratio) + g_pull + (0.48 if target_car.nitro_active else 0.0)
+			var height := lerpf(1.74, 1.50, speed_ratio) - clampf(g_pull * 0.16, -0.06, 0.08)
+			desired_pos = car_pos + _smooth_back * dist + Vector3(0.0, height, 0.0) + smooth_right * (_drift_swing * 0.42)
+			desired_look = car_pos + smooth_fwd * (5.2 + speed_ratio * 3.8) + Vector3(0.0, 0.80, 0.0) + smooth_right * (_drift_swing * 0.34)
+			target_fov = lerpf(56.0, 72.0, speed_ratio) + (7.5 if target_car.nitro_active else 0.0)
 
 		CameraMode.CHASE_FAR:
-			var dist := lerpf(7.4, 8.5, speed_ratio) + (0.75 if target_car.nitro_active else 0.0)
-			desired_pos = car_pos + _smooth_back * dist + Vector3(0.0, 2.65, 0.0) + smooth_right * (_drift_swing * 0.35)
-			desired_look = car_pos + smooth_fwd * 5.0 + Vector3(0.0, 0.95, 0.0)
-			target_fov = lerpf(66.0, 84.0, speed_ratio) + (8.0 if target_car.nitro_active else 0.0)
+			var dist := lerpf(7.1, 8.2, speed_ratio) + g_pull + (0.55 if target_car.nitro_active else 0.0)
+			desired_pos = car_pos + _smooth_back * dist + Vector3(0.0, 2.48, 0.0) + smooth_right * (_drift_swing * 0.34)
+			desired_look = car_pos + smooth_fwd * 5.2 + Vector3(0.0, 0.92, 0.0)
+			target_fov = lerpf(55.0, 70.0, speed_ratio) + (6.5 if target_car.nitro_active else 0.0)
 
 		CameraMode.HOOD_CAM:
 			desired_pos = car_pos + car_fwd * 0.45 + Vector3(0.0, 1.18, 0.0)
 			desired_look = car_pos + car_fwd * 20.0 + Vector3(0.0, 1.00, 0.0)
-			target_fov = lerpf(74.0, 94.0, speed_ratio) + (9.0 if target_car.nitro_active else 0.0)
+			target_fov = lerpf(64.0, 82.0, speed_ratio) + (7.0 if target_car.nitro_active else 0.0)
 
 		CameraMode.CINEMATIC:
 			var phase := fmod(_cinematic_time * 0.32, TAU)
@@ -291,7 +300,7 @@ func _physics_process(delta: float) -> void:
 			var back_d := 4.4 + cos(phase) * 1.2
 			desired_pos = car_pos + _smooth_back * back_d + smooth_right * side + Vector3(0.0, 1.15 + sin(phase * 2.0) * 0.25, 0.0)
 			desired_look = car_pos + smooth_fwd * 2.5 + Vector3(0.0, 0.72, 0.0)
-			target_fov = lerpf(60.0, 76.0, speed_ratio) + (7.0 if target_car.nitro_active else 0.0)
+			target_fov = lerpf(50.0, 64.0, speed_ratio) + (6.0 if target_car.nitro_active else 0.0)
 
 	desired_pos.y = maxf(desired_pos.y, car_pos.y + 0.55)
 
@@ -304,10 +313,13 @@ func _physics_process(delta: float) -> void:
 		_current_pos = _current_pos.lerp(desired_pos, 1.0 - exp(-pos_k * delta))
 		_current_look = _current_look.lerp(desired_look, 1.0 - exp(-20.0 * delta))
 
-	# Ultra-subtle smooth nitro rumble + brief crash impact shake
+	# Subtle physical high-speed asphalt suspension cadence + nitro rumble + crash impact shake
 	var nitro_vib := Vector3.ZERO
+	if target_car.grounded_wheels >= 2 and target_car.speed_kmh > 110.0:
+		var road_m := clampf((target_car.speed_kmh - 110.0) / 200.0, 0.0, 1.0) * 0.0085
+		nitro_vib.y += sin(_cinematic_time * 24.0) * road_m + cos(_cinematic_time * 37.0) * road_m * 0.45
 	if target_car.nitro_active:
-		nitro_vib = Vector3(sin(_cinematic_time * 38.0) * 0.025, cos(_cinematic_time * 44.0) * 0.018, 0.0)
+		nitro_vib += Vector3(sin(_cinematic_time * 38.0) * 0.022, cos(_cinematic_time * 44.0) * 0.016, 0.0)
 	if _impact_shake > 0.01:
 		var s := _impact_shake * _impact_shake * 0.28
 		nitro_vib += Vector3(sin(_cinematic_time * 72.0) * s, cos(_cinematic_time * 61.0) * s * 0.75, 0.0)
@@ -316,7 +328,7 @@ func _physics_process(delta: float) -> void:
 	if global_position.distance_squared_to(_current_look) > 0.01:
 		look_at(_current_look, Vector3.UP)
 
-	var final_fov := clampf(68.0 + (target_fov - 68.0) * fov_mult, 56.0, 104.0)
+	var final_fov := clampf(56.0 + (target_fov - 56.0) * fov_mult, 48.0, 92.0)
 	fov = lerpf(fov, final_fov, 1.0 - exp(-6.5 * delta))
 
 

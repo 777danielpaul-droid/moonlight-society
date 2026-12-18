@@ -61,10 +61,8 @@ var _headlight_beams: Array[MeshInstance3D] = []
 var _headlight_halos: Array[MeshInstance3D] = []
 var _brake_glow_light: OmniLight3D
 var headlight_mode: int = 1 # 0=Aus, 1=Abblendlicht, 2=Fernlicht
-var _damage_root: Node3D
-var _damage_panels: Dictionary = {} # front, rear, left, right -> MeshInstance3D
-var _hood_smoke: GPUParticles3D
-var _damage_front_ratio: float = 0.0
+var damage_system: CarDamageSystem
+var _saved_damage_states: Dictionary = {} # car_id -> exported CarDamageSystem state
 var _headlight_flicker_t: float = 0.0
 var underglow_light: OmniLight3D
 var underglow_mat: StandardMaterial3D
@@ -155,6 +153,10 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 			_rebuild_spoiler_node(spoiler, car_id)
 		return
 
+	# Preserve existing dents & scratches per car across Garage visits until repaired at a workshop!
+	if damage_system and is_instance_valid(damage_system) and _built_car_id != "":
+		_saved_damage_states[_built_car_id] = damage_system.export_state()
+
 	_is_player_rig = is_player
 	_built_car_id = car_id
 	_built_bodykit = effective_bodykit
@@ -174,9 +176,7 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 	_headlight_halos.clear()
 	_headlight_fill_spot = null
 	_brake_glow_light = null
-	_damage_panels.clear()
-	_damage_root = null
-	_hood_smoke = null
+	damage_system = null
 	exhaust_flames.clear()
 	_underglow_bars.clear()
 	_cockpit_hidden_nodes.clear()
@@ -220,9 +220,9 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 	if car_id != "e_scooter":
 		_rebuild_spoiler_node(spoiler, car_id)
 		_build_lights_and_hero_illumination(is_player)
-		_build_damage_visual_rig(is_player)
 		_build_exhaust_and_flames()
 		_build_underglow(underglow_key)
+		_build_damage_visual_rig(is_player, config)
 	else:
 		_build_scooter_lights()
 
@@ -251,7 +251,9 @@ func _apply_live_materials(config: Dictionary) -> void:
 		_body_mat.albedo_color = paint_col
 		_body_mat.metallic = float(paint_info["metallic"])
 		_body_mat.roughness = float(paint_info["roughness"])
-		_body_mat.emission = paint_col * 0.22
+		_body_mat.emission_enabled = false
+	if damage_system and is_instance_valid(damage_system):
+		damage_system.update_paint(paint_info)
 
 	var rim_key: String = str(config.get("rim_color", "toxic_green"))
 	var rim_info: Dictionary = GameState.RIM_COLOR_OPTIONS.get(
@@ -376,8 +378,7 @@ func set_cockpit_view(enabled: bool) -> void:
 	if _cabin_lights_root and is_instance_valid(_cabin_lights_root):
 		_cabin_lights_root.visible = enabled and _has_native_interior
 	if hero_rim_light and is_instance_valid(hero_rim_light):
-		# Dim overhead exterior hero rim light inside cockpit so A-pillars & steering wheel never overexpose!
-		hero_rim_light.light_energy = 0.55 if enabled else 3.8
+		hero_rim_light.light_energy = 0.20 if enabled else 0.45
 	for n in _cockpit_hidden_nodes:
 		if is_instance_valid(n):
 			n.visible = not enabled
@@ -460,11 +461,9 @@ func _prepare_materials(config: Dictionary) -> void:
 	_body_mat.roughness = float(paint_info["roughness"])
 	_body_mat.clearcoat_enabled = true
 	_body_mat.clearcoat = 1.0
-	_body_mat.clearcoat_roughness = 0.05
-	# Subtle metallic rim sheen so glossy dark purple bodylines shine under night streetlights
-	_body_mat.emission_enabled = true
-	_body_mat.emission = paint_col * 0.22
-	_body_mat.emission_energy_multiplier = 0.50
+	_body_mat.clearcoat_roughness = 0.04
+	# Pure physically based automotive lacquer (ZERO artificial self-glow!)
+	_body_mat.emission_enabled = false
 
 	_carbon_mat = MaterialLibrary.get_carbon_fiber_material()
 
@@ -1245,28 +1244,46 @@ void fragment() {
 	beam_mat.shader = beam_shader
 	beam_mat.set_shader_parameter("beam_color", Color(0.84, 0.93, 1.0, 0.28))
 
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.72)
-	halo_mat.emission_enabled = true
-	halo_mat.emission = Color(0.88, 0.95, 1.0)
-	halo_mat.emission_energy_multiplier = 4.2
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Soft optical radial lens-flare sprite shader (replaces opaque floating white spheres!)
+	var flare_shader := Shader.new()
+	flare_shader.code = """
+shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
+uniform vec4 flare_color : source_color = vec4(0.95, 0.97, 1.0, 0.75);
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float core = exp(-r * r * 14.0);
+	float halo = pow(clamp(1.0 - r, 0.0, 1.0), 3.4) * 0.55;
+	float streak = exp(-abs(p.y) * 16.0) * exp(-abs(p.x) * 2.8) * 0.35;
+	float a = clamp(core + halo + streak, 0.0, 1.0) * flare_color.a;
+	ALBEDO = flare_color.rgb * (1.2 + core * 2.2);
+	ALPHA = a;
+}
+"""
+	var halo_mat := ShaderMaterial.new()
+	halo_mat.shader = flare_shader
+	halo_mat.set_shader_parameter("flare_color", Color(0.95, 0.97, 1.0, 0.62))
 
 	var is_compact := (_built_car_id == "peugeot_106_rallye")
-	var hl_x := 0.58 if is_compact else 0.72
-	var hl_z := -1.80 if is_compact else -2.24
-	var hl_halo_z := -1.78 if is_compact else -2.18
+	var hl_x := 0.56 if is_compact else (0.72 if _built_car_id != "ferrari_f8_lbwk" else 0.74)
+	var hl_z := -1.80 if is_compact else (-2.12 if _built_car_id == "ferrari_f8_lbwk" else -2.22)
+	var hl_halo_z := -1.78 if is_compact else (-1.92 if _built_car_id == "ferrari_f8_lbwk" else -2.14)
+	var hl_halo_y := 0.58 if is_compact else (0.64 if _built_car_id == "ferrari_f8_lbwk" else 0.62)
 	var rear_z := 1.92 if is_compact else 2.48
 
 	if is_player:
+		# Grounded Ambient Contact Shadow Decal underneath the car chassis!
+		_build_grounded_contact_shadow(is_compact)
+
 		for sx in [-hl_x, hl_x]:
 			var spot := SpotLight3D.new()
 			spot.position = Vector3(sx, 0.66, hl_z)
 			spot.rotation_degrees = Vector3(-6.8, -2.2 if sx < 0.0 else 2.2, 0.0)
-			spot.light_color = Color(0.92, 0.97, 1.0)
+			spot.light_color = Color(0.95, 0.97, 1.0)
 			spot.light_energy = 28.0
 			spot.spot_range = 108.0
 			spot.spot_angle = 48.0
@@ -1292,16 +1309,13 @@ void fragment() {
 			chassis_root.add_child(b_mi)
 			_headlight_beams.append(b_mi)
 
-			# Glowing LED lens halo right at the front headlight optics
+			# Crisp optical lens flare centered inside actual headlamp lens (ZERO floating white eggs!)
 			var h_mi := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = 0.11 if is_compact else 0.13
-			sph.height = 0.15 if is_compact else 0.18
-			sph.radial_segments = 10
-			sph.rings = 6
-			h_mi.mesh = sph
+			var fq := QuadMesh.new()
+			fq.size = Vector2(0.46, 0.46) if is_compact else Vector2(0.56, 0.56)
+			h_mi.mesh = fq
 			h_mi.material_override = halo_mat
-			h_mi.position = Vector3(sx, 0.62, hl_halo_z)
+			h_mi.position = Vector3(sx, hl_halo_y, hl_halo_z)
 			h_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			chassis_root.add_child(h_mi)
 			_headlight_halos.append(h_mi)
@@ -1310,7 +1324,7 @@ void fragment() {
 		_headlight_fill_spot = SpotLight3D.new()
 		_headlight_fill_spot.position = Vector3(0.0, 0.72, hl_z + 0.08)
 		_headlight_fill_spot.rotation_degrees = Vector3(-14.5, 0.0, 0.0)
-		_headlight_fill_spot.light_color = Color(0.94, 0.97, 1.0)
+		_headlight_fill_spot.light_color = Color(0.95, 0.97, 1.0)
 		_headlight_fill_spot.light_energy = 12.5
 		_headlight_fill_spot.spot_range = 30.0
 		_headlight_fill_spot.spot_angle = 68.0
@@ -1328,13 +1342,13 @@ void fragment() {
 		_brake_glow_light.shadow_enabled = false
 		chassis_root.add_child(_brake_glow_light)
 
-		# Hero Car Overhead Rim Light so glossy metallic supercars always gleam cleanly!
+		# Restrained overhead fill (gentle night sheen only — zero daylight spotlight blowout!)
 		hero_rim_light = OmniLight3D.new()
 		hero_rim_light.position = Vector3(0.0, 2.75, 0.35)
-		hero_rim_light.light_color = Color(0.90, 0.90, 1.0)
-		hero_rim_light.light_energy = 2.8
-		hero_rim_light.omni_range = 10.5
-		hero_rim_light.omni_attenuation = 1.25
+		hero_rim_light.light_color = Color(0.88, 0.92, 1.0)
+		hero_rim_light.light_energy = 0.45
+		hero_rim_light.omni_range = 9.5
+		hero_rim_light.omni_attenuation = 1.35
 		chassis_root.add_child(hero_rim_light)
 
 		_apply_headlight_mode()
@@ -1358,97 +1372,113 @@ void fragment() {
 		var ai_hx := 0.56 if is_compact else 0.68
 		for sx in [-ai_hx, ai_hx]:
 			var h_mi := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = 0.09 if is_compact else 0.11
-			sph.height = 0.12 if is_compact else 0.14
-			sph.radial_segments = 8
-			sph.rings = 5
-			h_mi.mesh = sph
+			var fq := QuadMesh.new()
+			fq.size = Vector2(0.40, 0.40) if is_compact else Vector2(0.50, 0.50)
+			h_mi.mesh = fq
 			h_mi.material_override = halo_mat
-			h_mi.position = Vector3(sx, 0.60, hl_halo_z)
+			h_mi.position = Vector3(sx, hl_halo_y, hl_halo_z)
 			h_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			h_mi.visibility_range_end = 140.0
 			chassis_root.add_child(h_mi)
 
 
-func _build_damage_visual_rig(is_player: bool) -> void:
+func _build_grounded_contact_shadow(is_compact: bool) -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	// Soft rounded rectangular chassis shadow + darker tire-track occlusion
+	vec2 q = abs(p) - vec2(0.56, 0.68);
+	float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+	float core = smoothstep(0.28, -0.18, d);
+	float rim = smoothstep(0.44, 0.0, d) * 0.48;
+	ALBEDO = vec3(0.01, 0.012, 0.018);
+	ALPHA = clamp(core * 0.76 + rim * 0.34, 0.0, 0.84);
+}
+"""
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2.30, 4.45) if is_compact else Vector2(2.75, 5.40)
+	var mi := MeshInstance3D.new()
+	mi.name = "GroundedContactShadow"
+	mi.mesh = pm
+	mi.material_override = sm
+	mi.position = Vector3(0.0, 0.042, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chassis_root.add_child(mi)
+
+
+func _build_damage_visual_rig(is_player: bool, config: Dictionary) -> void:
 	if not is_player:
 		return
-	_damage_root = Node3D.new()
-	_damage_root.name = "DamageVisualRig"
-	chassis_root.add_child(_damage_root)
+	damage_system = CarDamageSystem.new()
+	damage_system.name = "CarDamageSystem"
+	chassis_root.add_child(damage_system)
 
-	# Dark scratched/crumpled carbon-scorch damage decal material
-	var dmg_mat := StandardMaterial3D.new()
-	dmg_mat.albedo_color = Color(0.05, 0.05, 0.06, 0.82)
-	dmg_mat.roughness = 0.88
-	dmg_mat.metallic = 0.35
-	dmg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var paint_key: String = str(config.get("paint", "dark_purple_metallic"))
+	var paint_info: Dictionary = GameState.PAINT_OPTIONS.get(
+		paint_key, GameState.PAINT_OPTIONS["dark_purple_metallic"]
+	)
 
-	var is_compact := (_built_car_id == "peugeot_106_rallye")
-	var zone_specs: Dictionary = {
-		"front": [Vector3(1.28 if is_compact else 1.55, 0.22, 0.20), Vector3(0.0, 0.44, -1.80 if is_compact else -2.22), Vector3(0.18, 0.0, 0.04)],
-		"rear": [Vector3(1.28 if is_compact else 1.55, 0.22, 0.18), Vector3(0.0, 0.46, 1.84 if is_compact else 2.22), Vector3(-0.14, 0.0, -0.03)],
-		"left": [Vector3(0.12, 0.28, 1.58 if is_compact else 1.95), Vector3(-0.78 if is_compact else -1.01, 0.48, 0.0), Vector3(0.0, 0.0, 0.06)],
-		"right": [Vector3(0.12, 0.28, 1.58 if is_compact else 1.95), Vector3(0.78 if is_compact else 1.01, 0.48, 0.0), Vector3(0.0, 0.0, -0.06)],
-	}
-	for zk in zone_specs.keys():
-		var sp: Array = zone_specs[zk]
-		var mi := _add_box(_damage_root, sp[0], sp[1], dmg_mat, sp[2])
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visible = false
-		_damage_panels[zk] = mi
+	var excluded: Array[Node] = []
+	if _spoiler_root:
+		excluded.append(_spoiler_root)
+	if _native_steering_pivot:
+		excluded.append(_native_steering_pivot)
+	if _cabin_lights_root:
+		excluded.append(_cabin_lights_root)
+	if cockpit_rig:
+		excluded.append(cockpit_rig)
+	for b in _underglow_bars:
+		excluded.append(b)
+	for fl in exhaust_flames:
+		excluded.append(fl)
+	for bm in _headlight_beams:
+		excluded.append(bm)
+	for hl in _headlight_halos:
+		excluded.append(hl)
 
-	# Hood Engine Steam / Damage Smoke Emitter (activates when car health < 55%!)
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.85, 0.85)
-	quad.material = MaterialLibrary.get_tire_smoke_material()
-
-	_hood_smoke = GPUParticles3D.new()
-	_hood_smoke.name = "HoodDamageSmoke"
-	_hood_smoke.position = Vector3(0.0, 0.84, -1.24 if is_compact else -1.55)
-	_hood_smoke.local_coords = false
-	_hood_smoke.amount = 36
-	_hood_smoke.lifetime = 1.4
-	_hood_smoke.emitting = false
-	_hood_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_hood_smoke.draw_pass_1 = quad
-
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(0.55, 0.08, 0.35)
-	pm.direction = Vector3(0.0, 1.0, 0.35)
-	pm.spread = 28.0
-	pm.initial_velocity_min = 1.2
-	pm.initial_velocity_max = 2.6
-	pm.gravity = Vector3(0.0, 1.2, 0.0)
-	pm.scale_min = 0.6
-	pm.scale_max = 1.4
-	pm.color = Color(0.85, 0.88, 0.92, 0.55)
-	_hood_smoke.process_material = pm
-	_damage_root.add_child(_hood_smoke)
+	damage_system.setup_for_car(
+		_built_car_id,
+		chassis_root,
+		_body_mat,
+		_carbon_mat,
+		_glass_mat,
+		wheel_pivots,
+		excluded,
+		paint_info
+	)
+	if _saved_damage_states.has(_built_car_id):
+		damage_system.import_state(_saved_damage_states[_built_car_id])
 
 
-func update_damage_visuals(health_pct: float, zone_dmg: Dictionary) -> void:
-	_damage_front_ratio = float(zone_dmg.get("front", 0.0))
-	for zk in _damage_panels.keys():
-		var mi: MeshInstance3D = _damage_panels[zk]
-		if is_instance_valid(mi):
-			var lvl: float = float(zone_dmg.get(zk, 0.0))
-			mi.visible = lvl > 0.22
-			if mi.visible:
-				var sc := lerpf(0.65, 1.18, clampf((lvl - 0.22) / 0.78, 0.0, 1.0))
-				mi.scale = Vector3(sc, sc, sc)
+func apply_localized_damage(
+	car_local_pos: Vector3,
+	car_local_inward_dir: Vector3,
+	impact_speed: float,
+	scrape_dir: Vector3,
+	scrape_speed: float,
+	health_pct: float
+) -> void:
+	if damage_system and is_instance_valid(damage_system):
+		damage_system.apply_impact(car_local_pos, car_local_inward_dir, impact_speed, scrape_dir, scrape_speed)
+		damage_system.update_health_effects(health_pct)
 
-	if _hood_smoke and is_instance_valid(_hood_smoke):
-		var damaged := health_pct < 58.0
-		_hood_smoke.emitting = damaged
-		if damaged:
-			var pm := _hood_smoke.process_material as ParticleProcessMaterial
-			if pm:
-				# Light white steam under 58% -> thick dark engine smoke under 30%!
-				pm.color = Color(0.14, 0.14, 0.16, 0.78) if health_pct < 30.0 else Color(0.86, 0.88, 0.92, 0.52)
-			_hood_smoke.amount_ratio = clampf((60.0 - health_pct) / 50.0, 0.25, 1.0)
+
+func update_damage_visuals(health_pct: float, _zone_dmg: Dictionary = {}) -> void:
+	if damage_system and is_instance_valid(damage_system):
+		damage_system.update_health_effects(health_pct)
+
+
+func repair_damage_visuals() -> void:
+	if damage_system and is_instance_valid(damage_system):
+		damage_system.repair_all()
+	if _built_car_id != "":
+		_saved_damage_states.erase(_built_car_id)
+	_apply_headlight_mode()
 
 
 func _build_exhaust_and_flames() -> void:
@@ -1555,16 +1585,42 @@ func update_visual_effects(
 	if _brake_glow_light and is_instance_valid(_brake_glow_light):
 		_brake_glow_light.light_energy = 5.8 if braking else 1.5
 
-	# Flicker right headlight dramatically if front is heavily damaged (> 50%)!
-	if headlight_mode > 0 and _damage_front_ratio > 0.50 and headlight_spots.size() >= 2:
+	# Adapt headlight optical flares & mist cones smoothly to twilight/night/rain (invisible in bright noon sun!)
+	var dusk_vis := clampf(MaterialLibrary.current_night_factor * 1.35 + MaterialLibrary.current_rain_intensity * 0.45, 0.0, 1.0)
+	if headlight_mode > 0:
+		for bm in _headlight_beams:
+			if is_instance_valid(bm):
+				bm.visible = dusk_vis > 0.22
+		for hm in _headlight_halos:
+			if is_instance_valid(hm):
+				hm.visible = dusk_vis > 0.12
+				var sm := hm.material_override as ShaderMaterial
+				if sm:
+					sm.set_shader_parameter("flare_color", Color(0.95, 0.97, 1.0, clampf(dusk_vis * 0.72, 0.0, 0.72)))
+	if hero_rim_light and is_instance_valid(hero_rim_light) and not _cockpit_view_active:
+		hero_rim_light.light_energy = lerpf(0.0, 0.52, MaterialLibrary.current_night_factor)
+
+	# Per-side realistic headlight flickering (>42%) or complete blowout (>86%) from front impacts!
+	if headlight_mode > 0 and damage_system and is_instance_valid(damage_system) and headlight_spots.size() >= 2:
 		_headlight_flicker_t += 0.18
-		var flick_on := sin(_headlight_flicker_t * 23.0) * sin(_headlight_flicker_t * 7.3) > -0.15
-		var base_e := 68.0 if headlight_mode == 2 else 38.0
-		headlight_spots[1].light_energy = base_e if flick_on else 2.0
-		if _headlight_beams.size() >= 2:
-			_headlight_beams[1].visible = flick_on
-		if _headlight_halos.size() >= 2:
-			_headlight_halos[1].visible = flick_on
+		var base_e := 48.0 if headlight_mode == 2 else 28.0
+		var hl_dmgs: Array[float] = [damage_system.left_headlight_dmg, damage_system.right_headlight_dmg]
+		for hi in range(2):
+			var hd: float = hl_dmgs[hi]
+			if hd > 0.86:
+				headlight_spots[hi].light_energy = 0.0
+				if _headlight_beams.size() > hi:
+					_headlight_beams[hi].visible = false
+				if _headlight_halos.size() > hi:
+					_headlight_halos[hi].visible = false
+			elif hd > 0.42:
+				var phase := _headlight_flicker_t + float(hi) * 2.1
+				var flick_on := sin(phase * 23.0) * sin(phase * 7.3) > -0.10
+				headlight_spots[hi].light_energy = base_e * 0.85 if flick_on else 1.5
+				if _headlight_beams.size() > hi:
+					_headlight_beams[hi].visible = flick_on
+				if _headlight_halos.size() > hi:
+					_headlight_halos[hi].visible = flick_on
 
 	if _pop_flame_timer > 0.0:
 		_pop_flame_timer = maxf(0.0, _pop_flame_timer - (1.0 / 60.0))
