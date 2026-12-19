@@ -17,6 +17,14 @@ var _right_arm: Node3D
 var _left_leg: Node3D
 var _right_leg: Node3D
 var _head_pivot: Node3D
+
+# Geriggte Figuren (z. B. VRM/VRoid): Skelett wird per Code animiert (Gehen, Armpendeln).
+var _rig := VrmRig.new()   # gemeinsame VRM-Pose-Logik (siehe vrm_rig.gd)
+
+# Gespraech mit einem anderen NPC (z. B. Jace): laufen zum Stehplatz, Blick zum Partner, Gestik.
+var chat_focus: Node3D = null
+var _chat_stand: Vector3 = Vector3.ZERO
+var _chat_left: float = 0.0
 var _tag: Label3D
 
 static var _model_cache: Dictionary = {}
@@ -28,8 +36,14 @@ var _wander_target: Vector3 = Vector3.ZERO
 var _wander_timer: float = 3.0
 var _is_indoors: bool = false
 
+## Von GroupLife gesteuert (Gruppenverhalten): Position, Blickrichtung und Pose kommen von aussen,
+## der Actor kuemmert sich nur noch um Darstellung (Skelett-Pose, Atmen, Namensschild).
+var ctrl_active: bool = false
+var ctrl_pose: StringName = VrmRig.POSE_IDLE
+
 
 func setup(def: Dictionary, spawn_pos: Vector3, indoors: bool, activity: String) -> void:
+	add_to_group("living_npc_actors")
 	npc_def = def
 	npc_id = str(def["id"])
 	current_activity = activity
@@ -37,9 +51,28 @@ func setup(def: Dictionary, spawn_pos: Vector3, indoors: bool, activity: String)
 	_home_spot = spawn_pos
 	_wander_target = spawn_pos
 	position = spawn_pos
+	if str(def.get("wander_group", "")) != "":
+		position += _group_offset()
 	_phase = randf() * TAU
 	_build_character_mesh()
+	_build_collision_body()
 	_refresh_tag()
+
+
+func _build_collision_body() -> void:
+	var body := AnimatableBody3D.new()
+	body.name = "NPCCollision"
+	body.sync_to_physics = false
+	body.collision_layer = 1
+	body.collision_mask = 1
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36
+	cap.height = 1.76
+	col.shape = cap
+	col.position = Vector3(0.0, 0.88, 0.0)
+	body.add_child(col)
+	add_child(body)
 
 
 func set_schedule_target(new_pos: Vector3, indoors: bool, activity: String) -> void:
@@ -69,23 +102,58 @@ func _refresh_tag() -> void:
 		_tag.text = "★ %s\n%s (%s)%s  [E]" % [active_event_badge, str(npc_def["name"]), str(npc_def["role"]), rel_str]
 		_tag.modulate = active_event_color
 	else:
-		_tag.text = "%s · %s%s" % [str(npc_def["name"]), str(npc_def["role"]), rel_str]
-		_tag.modulate = Color(0.92, 0.94, 1.0)
+		if bool(npc_def.get("special", false)):
+			# Besondere Figuren: eigene, gut sichtbare Kennzeichnung in Magenta/Gold.
+			_tag.text = "◆ %s ◆\n%s%s" % [str(npc_def["role"]).to_upper(), str(npc_def["name"]), rel_str]
+			_tag.modulate = Color(1.0, 0.62, 0.92)
+			_tag.visibility_range_end = 45.0
+		else:
+			_tag.text = "%s · %s%s" % [str(npc_def["name"]), str(npc_def["role"]), rel_str]
+			_tag.modulate = Color(0.92, 0.94, 1.0)
 
 
 func update_actor(dt: float, player_pos: Vector3) -> void:
+	if ctrl_active:
+		_update_controlled(dt)
+		return
 	_phase += dt
 	var dist_p := global_position.distance_to(player_pos)
 
 	# Gentle local pacing / mingling when player isn't right in front talking to them
 	var moving := false
-	if dist_p > 4.2 and active_event_badge == "":
+	var talking := false
+	var chatting := _chat_left > 0.0 and chat_focus != null and is_instance_valid(chat_focus)
+	if chatting:
+		_chat_left -= dt
+		var to_c := _chat_stand - global_position
+		to_c.y = 0.0
+		if to_c.length() > 0.3:
+			global_position += to_c.normalized() * minf(1.35 * dt, to_c.length())
+			rotation.y = lerp_angle(rotation.y, atan2(to_c.x, to_c.z), 1.0 - exp(-6.0 * dt))
+			moving = true
+		else:
+			var to_f := chat_focus.global_position - global_position
+			to_f.y = 0.0
+			if to_f.length_squared() > 0.04:
+				rotation.y = lerp_angle(rotation.y, atan2(to_f.x, to_f.z), 1.0 - exp(-7.0 * dt))
+			talking = true
+	elif dist_p > 4.2 and active_event_badge == "":
 		_wander_timer -= dt
 		if _wander_timer <= 0.0:
 			_wander_timer = randf_range(3.5, 7.5)
 			var rad := 1.1 if _is_indoors else float(npc_def.get("wander_radius", 2.6))
 			var a := randf() * TAU
 			_wander_target = _home_spot + Vector3(cos(a) * rad, 0.0, sin(a) * rad)
+			var grp := str(npc_def.get("wander_group", ""))
+			if grp != "":
+				# Freundesgruppe: alle Mitglieder waehlen im selben 6-s-Fenster dasselbe Ziel (plus kleiner Versatz).
+				var now := Time.get_ticks_msec() / 1000.0
+				_wander_timer = 6.0 - fmod(now, 6.0) + 0.05
+				var g := RandomNumberGenerator.new()
+				g.seed = hash(grp + str(int(now / 6.0)))
+				var ga := g.randf() * TAU
+				var gr := (1.1 if _is_indoors else 6.0) * (0.45 + 0.55 * g.randf())
+				_wander_target = _home_spot + Vector3(cos(ga) * gr, 0.0, sin(ga) * gr) + _group_offset()
 		var to_w := _wander_target - global_position
 		to_w.y = 0.0
 		if to_w.length() > 0.25:
@@ -104,6 +172,17 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 
 	if _body_root:
 		_body_root.position.y = _model_base_y + sin(_phase * 2.4) * 0.014
+		# Starre 3D-Modelle (ohne Skelett): Atmen/Schwanken im Stand, Wippen und Vorlehnen beim Gehen.
+		if _left_leg == null and not _rig.is_ready():
+			var want_roll := sin(_phase * 0.8) * 0.012
+			var want_pitch := 0.0
+			if moving:
+				want_roll = sin(_phase * 6.5) * 0.045
+				want_pitch = 0.05
+				_body_root.position.y += absf(sin(_phase * 6.5)) * 0.035
+			_body_root.rotation.z = lerpf(_body_root.rotation.z, want_roll, 0.2)
+			_body_root.rotation.x = lerpf(_body_root.rotation.x, want_pitch, 0.2)
+	_vrm_update_pose(moving, talking, dt)
 	if moving:
 		var sw := sin(_phase * 6.5) * 0.42
 		if _left_leg: _left_leg.rotation.x = sw
@@ -124,6 +203,38 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 				_right_arm.rotation.z = lerpf(_right_arm.rotation.z, 0.0, 0.15)
 
 
+## Darstellung, solange GroupLife den NPC steuert (kein eigenes Wandern).
+func _update_controlled(dt: float) -> void:
+	_phase += dt
+	var seated := ctrl_pose == VrmRig.POSE_DRIVE or ctrl_pose == VrmRig.POSE_SIT
+	if _body_root:
+		_body_root.position.y = _model_base_y + (0.0 if seated else sin(_phase * 2.4) * 0.014)
+	if _rig.is_ready():
+		_rig.update(ctrl_pose, _phase, dt)
+	elif _left_leg != null:
+		# Kisten-Figur (ohne Skelett): Gliedmassen nur beim Gehen schwingen lassen.
+		var walking := ctrl_pose == VrmRig.POSE_WALK
+		var sw := sin(_phase * 6.5) * 0.42 if walking else 0.0
+		_left_leg.rotation.x = sw
+		_right_leg.rotation.x = -sw
+		_left_arm.rotation.x = -sw * 0.7
+		_right_arm.rotation.x = sw * 0.7
+
+
+## Kollisionskapsel an/aus (im Auto sitzende NPCs sollen nichts anstossen).
+func set_body_enabled(on: bool) -> void:
+	var body := get_node_or_null("NPCCollision") as CollisionObject3D
+	if body == null:
+		return
+	body.collision_layer = 1 if on else 0
+	body.collision_mask = 1 if on else 0
+
+
+func set_tag_visible(on: bool) -> void:
+	if _tag:
+		_tag.visible = on
+
+
 func _build_character_mesh() -> void:
 	_body_root = Node3D.new()
 	add_child(_body_root)
@@ -135,14 +246,25 @@ func _build_character_mesh() -> void:
 		if ps:
 			var inst: Node = ps.instantiate()
 			_body_root.add_child(inst)
+			_vrm_setup_skeletons(inst)
 			if inst is Node3D:
+				# Manche Modelle schauen nicht nach +Z: per "model_yaw" (Bogenmass) ausrichten.
+				(inst as Node3D).rotation.y = float(npc_def.get("model_yaw", 0.0))
 				var box := _world_aabb(inst as Node3D)
 				if box.size.y > 0.01:
-					var s := 1.72 / box.size.y
+					var s := float(npc_def.get("model_height", 1.72)) / box.size.y
 					var bottom := box.position.y - global_position.y
 					_body_root.scale = Vector3(s, s, s)
 					_model_base_y = -bottom * s
 					_body_root.position.y = _model_base_y
+			# Optionales Kleid/Outfit (gebackenes Manekina-Outfit) erst NACH der Hoehen-Normalisierung anziehen,
+			# damit es die Skalierung nicht beeinflusst.
+			var outfit_id := str(npc_def.get("outfit", ""))
+			# Haar-/Hautfarbe (und bei Maennern Jacke/Hose) pro NPC, nur fuer die geteilten NPC-VRMs
+			if str(npc_def.get("model_path", "")).contains("/npc/npc_"):
+				NPCAppearance.apply(inst, npc_def, outfit_id == "")
+			if outfit_id != "":
+				NPCOutfit.attach(inst, outfit_id)
 			_build_tag()
 			return
 
@@ -210,6 +332,9 @@ func _build_tag() -> void:
 func _load_model(path: String) -> PackedScene:
 	if _model_cache.has(path):
 		return _model_cache[path]
+	# Fehlt die Datei (noch nicht kopiert/importiert), wird die einfache Figur als Platzhalter genutzt.
+	if not ResourceLoader.exists(path):
+		return null
 	var ps := load(path) as PackedScene
 	if ps:
 		_model_cache[path] = ps
@@ -249,3 +374,40 @@ func _mat(col: Color, rough: float) -> StandardMaterial3D:
 	m.albedo_color = col
 	m.roughness = rough
 	return m
+
+
+## ---------------------------------------------------------------------------
+##  GEMEINSAME VRM-LOGIK (Funktionen mit Praefix _vrm_): die eigentliche Arbeit macht VrmRig
+##  (scripts/living_city/vrm_rig.gd) - dieselbe Klasse nutzt auch Jace. Hier nur die Anbindung.
+## ---------------------------------------------------------------------------
+func _vrm_setup_skeletons(root: Node) -> void:
+	_rig.setup(root)
+
+
+func _vrm_update_pose(moving: bool, talking: bool, dt: float) -> void:
+	if not _rig.is_ready():
+		return
+	var pose := VrmRig.POSE_IDLE
+	if moving:
+		pose = VrmRig.POSE_WALK
+	elif talking:
+		pose = VrmRig.POSE_TALK
+	_rig.update(pose, _phase, dt)
+
+
+## Startet ein Gespraech: der NPC geht zu "stand_pos", schaut zu "focus" und gestikuliert "duration" Sekunden.
+func start_chat(focus: Node3D, stand_pos: Vector3, duration: float) -> void:
+	chat_focus = focus
+	_chat_stand = stand_pos
+	_chat_left = duration
+
+
+func end_chat() -> void:
+	_chat_left = 0.0
+	chat_focus = null
+
+
+## Kleiner persoenlicher Versatz, damit Gruppenmitglieder nebeneinander und nicht ineinander laufen.
+func _group_offset() -> Vector3:
+	var ang := float(absi(hash(npc_id)) % 628) / 100.0
+	return Vector3(cos(ang), 0.0, sin(ang)) * 1.3

@@ -18,6 +18,7 @@ var reverb_zones: Array[Dictionary] = []
 var placed_buildings: Array[Dictionary] = []
 var asian_restaurant: AsianRestaurant
 var player_home: PlayerHome
+var nightclub: Nightclub # wird in country_road.gd (Suedstadt) gebaut
 var walkable_venues: WalkableVenues
 var garage_showroom_pos: Vector3 = Vector3(0.0, -28.0, 0.0)
 # Spawns player centered smoothly in right lane of curved Lindenallee facing Marktplatz Fountain & Rathaus Clock Tower!
@@ -60,7 +61,12 @@ func build_city() -> void:
 	_define_town_plazas_and_roads()
 	_build_cobblestone_plazas()
 	_build_curved_spline_roads()
+	# Autobahnring mit Anschlussstellen und Zubringern. Wird VOR Landstrasse und
+	# Suedstadt gebaut, damit deren Gehwege, Baeume und Gebaeude den Kreiseln ausweichen.
+	HighwayNetwork.build(self)
 	preload("res://scripts/world/country_road.gd").build(self)
+	# Sichtbare, physische Weltgrenzen statt unsichtbarer Wände.
+	PhysicalBoundaries.build(self)
 	_build_hillside_panorama_pass()
 
 	# 3. Iconic Historic Landmarks, Workshops & Fuel Bays (reserve footprints first!)
@@ -420,6 +426,7 @@ func _build_surrounding_alpine_hills() -> void:
 	for pc in _placed_circles:
 		var p2: Vector2 = pc["pos"]
 		clear_zones.append(Vector4(p2.x, p2.y, 0.0, float(pc["r"]) + 14.0))
+	clear_zones.append_array(HighwayNetwork.clear_zones)
 
 	var mountain_mat := MaterialLibrary.get_meadow_grass_material()
 	# Outer alpine peaks placed safely outside the Altstadt & Panoramastrasse perimeter!
@@ -1556,23 +1563,9 @@ func _build_reflection_probes() -> void:
 
 
 func _build_perimeter_boundary() -> void:
-	var bounds := Node3D.new()
-	bounds.name = "WorldBoundary"
-	add_child(bounds)
-	var specs: Array[Array] = [
-		[Vector3(0, 12, -310), Vector3(720, 28, 4)],
-		[Vector3(-320, 12, 0), Vector3(4, 28, 660)],
-		[Vector3(350, 12, 0),  Vector3(4, 28, 660)],
-	]
-	for sp in specs:
-		var sb := StaticBody3D.new()
-		sb.position = sp[0]
-		var col := CollisionShape3D.new()
-		var b := BoxShape3D.new()
-		b.size = sp[1]
-		col.shape = b
-		sb.add_child(col)
-		bounds.add_child(sb)
+	# Ersetzt durch PhysicalBoundaries: sichtbare Leitplanken, Betonwände und
+	# Baumreihen mit echter Kollision. Hier gibt es keine unsichtbaren Wände mehr.
+	pass
 
 
 func _build_garage_showroom() -> void:

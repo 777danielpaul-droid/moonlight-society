@@ -108,17 +108,23 @@ static func build(city: Node3D) -> void:
 		var right := fwd.cross(Vector3.UP).normalized()
 		for side in [-1.0, 1.0]:
 			var post: Vector3 = p + right * (side * (ROAD_W * 0.5 + 1.0))
-			deco.add_box(white, Transform3D(Basis(), post + Vector3(0, 0.55, 0)), Vector3(0.14, 1.1, 0.14))
+			if not HighwayNetwork.in_junction(Vector2(post.x, post.z), 4.0) and not HighwayNetwork.near_network(Vector2(post.x, post.z), 2.0):
+				deco.add_box(white, Transform3D(Basis(), post + Vector3(0, 0.55, 0)), Vector3(0.14, 1.1, 0.14))
 			var tree: Vector3 = p + right * (side * rng.randf_range(13.0, 20.0))
 			_queue_realistic_tree(tree_buckets, tree, rng, false)
 			for _n in 2:
 				_queue_realistic_tree(tree_buckets, p + right * (side * rng.randf_range(30.0, 82.0)) + fwd * rng.randf_range(-12, 12), rng, true)
 		if i % 3 == 0:
-			_lamp(deco, iron, lamp, p + right * (ROAD_W * 0.5 + 2.2), -right)
+			var lpos: Vector3 = p + right * (ROAD_W * 0.5 + 2.2)
+			if not HighwayNetwork.in_junction(Vector2(lpos.x, lpos.z), 4.0) and not HighwayNetwork.near_network(Vector2(lpos.x, lpos.z), 2.0):
+				_lamp(deco, iron, lamp, lpos, -right)
 		d += 16.0
 		i += 1
 
-	_guardrail(deco, MaterialLibrary.get_dark_steel_material(), MaterialLibrary.get_reflective_stripe_material(Color(1.0, 0.85, 0.4)), country_curve)
+	var rail_body := StaticBody3D.new()
+	rail_body.name = "LandstrassenLeitplankeKollision"
+	root.add_child(rail_body)
+	_guardrail(deco, rail_body, MaterialLibrary.get_dark_steel_material(), MaterialLibrary.get_reflective_stripe_material(Color(1.0, 0.85, 0.4)), country_curve)
 	_rest_stop(root, city, deco, tree_buckets, rng)
 
 	# 2. Pre-bake ALL Metropolitan Curves & Sample Polylines for Zero-Conflict Clearance Checks!
@@ -199,6 +205,7 @@ static func build(city: Node3D) -> void:
 	for si in range(0, int(total), 24):
 		var cp := country_curve.sample_baked(float(si), true)
 		hill_clear.append(Vector4(cp.x, cp.z, 0.0, ROAD_W * 0.5 + 34.0))
+	hill_clear.append_array(HighwayNetwork.clear_zones)
 
 	var hill_mat := MaterialLibrary.get_meadow_grass_material()
 	var hi := 2100
@@ -296,6 +303,9 @@ static func _is_clear_for_sidewalk(
 	# 4. Never overlap the Landstrasse arrival lane!
 	if _min_dist_to_polyline(p2, country_samples) < ROAD_W * 0.5 + extra_margin:
 		return false
+	# 5. Never overlap Highway junctions or ground-level highway ramps!
+	if HighwayNetwork.in_junction(p2, extra_margin + 2.0) or HighwayNetwork.near_network(p2, extra_margin):
+		return false
 	return true
 
 
@@ -325,6 +335,9 @@ static func _is_clear_for_building(
 	for sp in service_spots:
 		if p2.distance_to(sp["pos"] as Vector2) < float(sp["r"]) + radius + 3.0:
 			return false
+	# Clear of entire Highway Network, elevated Skyway, Flyovers & Interchanges!
+	if HighwayNetwork.in_junction(p2, radius + 5.0) or HighwayNetwork.near_network(p2, radius + 6.0):
+		return false
 	return true
 
 
@@ -588,6 +601,16 @@ static func _build_city_services(root: Node3D, city: Node3D) -> Array[Dictionary
 	# Reserve footprints for our 2 Walkable Suedstadt Venues (Skyline Bar & Skyline Auto-Galerie)!
 	spots.append({"pos": Vector2(44.0, 1580.0), "r": 17.5})
 	spots.append({"pos": Vector2(-144.0, 1580.0), "r": 17.5})
+
+	# Moonlight Society Nightclub (Marmor-Fassade) mitten in der Suedstadt. Der reservierte Kreis sorgt
+	# dafuer, dass die Hochhaeuser (werden nach diesem Schritt platziert) ausweichen.
+	var club := Nightclub.new()
+	club.name = "MoonlightNightclub"
+	root.add_child(club)
+	club.build_nightclub(Nightclub.CITY_POS, Nightclub.CITY_YAW)
+	city.nightclub = club
+	var club_center := Vector2(Nightclub.CITY_POS.x, Nightclub.CITY_POS.z) + Vector2(sin(Nightclub.CITY_YAW), cos(Nightclub.CITY_YAW)) * 3.5
+	spots.append({"pos": club_center, "r": Nightclub.RESERVE_RADIUS})
 	return spots
 
 
@@ -826,10 +849,10 @@ static func _add_architectural_skyscraper(
 # ==============================================================================
 # COUNTRY ROAD GUARDRAIL, REST STOP, TRAFFIC LIGHTS & GROUND/BOUNDARIES
 # ==============================================================================
-static func _guardrail(deco: MeshBatcher, steel: Material, stripe: Material, curve: Curve3D) -> void:
+static func _guardrail(deco: MeshBatcher, body: StaticBody3D, steel: Material, stripe: Material, curve: Curve3D) -> void:
 	var total := curve.get_baked_length()
 	var prev: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-	var first := true
+	var has_prev: Array[bool] = [false, false]
 	var d := 70.0
 	while d < total - 90.0:
 		var p := curve.sample_baked(d, true)
@@ -838,15 +861,25 @@ static func _guardrail(deco: MeshBatcher, steel: Material, stripe: Material, cur
 		for si in 2:
 			var side := -1.0 if si == 0 else 1.0
 			var base := p + right * (side * (ROAD_W * 0.5 + 4.0))
+			var b2 := Vector2(base.x, base.z)
+			if HighwayNetwork.in_junction(b2, 5.0) or HighwayNetwork.near_network(b2, 3.0):
+				has_prev[si] = false
+				continue
 			deco.add_box(steel, Transform3D(Basis(), base + Vector3(0.0, 0.45, 0.0)), Vector3(0.14, 0.9, 0.14))
 			deco.add_box(stripe, Transform3D(Basis(), base - right * (side * 0.10) + Vector3(0.0, 0.72, 0.0)), Vector3(0.18, 0.14, 0.18))
-			if not first:
+			if has_prev[si]:
 				var seg := base - prev[si]
 				var mid := (base + prev[si]) * 0.5
 				var yaw := atan2(seg.x, seg.z)
 				deco.add_box(steel, Transform3D(Basis(Vector3.UP, yaw), mid + Vector3(0.0, 0.68, 0.0)), Vector3(0.10, 0.26, seg.length()))
+				var col := CollisionShape3D.new()
+				var box := BoxShape3D.new()
+				box.size = Vector3(0.22, 0.9, seg.length() + 0.3)
+				col.shape = box
+				col.transform = Transform3D(Basis(Vector3.UP, yaw), mid + Vector3(0.0, 0.45, 0.0))
+				body.add_child(col)
 			prev[si] = base
-		first = false
+			has_prev[si] = true
 		d += 8.0
 
 
@@ -938,20 +971,8 @@ static func _ground(root: Node3D) -> void:
 	urban.material_override = MaterialLibrary.get_urban_plaza_material()
 	body.add_child(urban)
 
-	# Clean Perimeter Boundaries framing Landstrasse corridor + huge 860m x 820m Metropolis!
-	for sp in [
-		[Vector3(-230, 12, 310), Vector3(180, 28, 4)], [Vector3(235, 12, 310), Vector3(230, 28, 4)],
-		[Vector3(-185, 12, 760), Vector3(4, 28, 900)], [Vector3(165, 12, 760), Vector3(4, 28, 900)],
-		[Vector3(-320, 12, 1210), Vector3(280, 28, 4)], [Vector3(310, 12, 1210), Vector3(290, 28, 4)],
-		[Vector3(-445, 12, 1630), Vector3(4, 28, 860)], [Vector3(445, 12, 1630), Vector3(4, 28, 860)],
-		[Vector3(0, 12, 2060), Vector3(900, 28, 4)],
-	]:
-		var c := CollisionShape3D.new()
-		var b := BoxShape3D.new()
-		b.size = sp[1]
-		c.shape = b
-		c.position = sp[0]
-		body.add_child(c)
+	# Keine unsichtbaren Grenzen mehr: PhysicalBoundaries baut sichtbare
+	# Leitplanken/Beton/Bäume mit Kollision auf exakt diesen Linien.
 
 
 static func _flat(col: Color, glow: float = 0.0) -> StandardMaterial3D:
@@ -968,6 +989,9 @@ static func _queue_realistic_tree(buckets: Array[Array], p: Vector3, rng: Random
 	if absf(p.x) > 155.0 or p.z < 235.0 or p.z > 1195.0:
 		return
 	if absf(p.x + 140.0) < 26.0 and absf(p.z - 785.0) < 26.0:
+		return
+	var p2 := Vector2(p.x, p.z)
+	if HighwayNetwork.in_junction(p2, 6.0) or HighwayNetwork.near_network(p2, 6.0):
 		return
 	var sp := (3 if (allow_conifer and rng.randf() < 0.46) else (rng.randi() % 3))
 	var sc := rng.randf_range(0.95, 1.48)
@@ -1007,6 +1031,9 @@ static func _populate_suedstadt_trees(
 
 static func _commit_realistic_trees(root: Node3D, buckets: Array[Array]) -> void:
 	var names := ["CountrySuedLinden", "CountrySuedMaple", "CountrySuedBeech", "CountrySuedCypress"]
+	var trunk_body := StaticBody3D.new()
+	trunk_body.name = "BaumstammKollision"
+	root.add_child(trunk_body)
 	for si in range(4):
 		var arr: Array = buckets[si]
 		if arr.is_empty():
@@ -1016,7 +1043,16 @@ static func _commit_realistic_trees(root: Node3D, buckets: Array[Array]) -> void
 		mm.mesh = RealisticTreeBuilder.get_tree_mesh(si)
 		mm.instance_count = arr.size()
 		for idx in range(arr.size()):
-			mm.set_instance_transform(idx, arr[idx] as Transform3D)
+			var xf: Transform3D = arr[idx]
+			mm.set_instance_transform(idx, xf)
+			# Stamm stoppt den Wagen, das Laub bleibt weich.
+			var col := CollisionShape3D.new()
+			var cyl := CylinderShape3D.new()
+			cyl.radius = 0.42
+			cyl.height = 2.6
+			col.shape = cyl
+			col.transform = Transform3D(Basis.IDENTITY, xf.origin + Vector3(0.0, 1.3, 0.0))
+			trunk_body.add_child(col)
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = names[si]
 		mmi.multimesh = mm

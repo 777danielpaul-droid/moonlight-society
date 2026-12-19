@@ -55,13 +55,25 @@ const SHIFT_BANG_PATHS: Array[String] = [
 	"res://assets/audio/engine/shift_bang_2.wav",
 	"res://assets/audio/engine/shift_bang_3.wav",
 ]
-const CRACKLE_PATHS: Array[String] = [
-	"res://assets/audio/engine/crackle_1.wav",
-	"res://assets/audio/engine/crackle_2.wav",
-	"res://assets/audio/engine/crackle_3.wav",
-	"res://assets/audio/engine/crackle_4.wav",
-]
+## Echter Lift-off-Burble: kurze, weiche Pops aus dem Video-Anfang, nahtlos geloopt.
+const BURBLE_SOFT_PATH := "res://assets/audio/engine/burble_soft_loop.wav"
+## Kurzer, aus dem Burble geschnittener DSG-Bark fuer Volllast-Upshifts.
+const DSG_SHIFT_BARK_PATH := "res://assets/audio/engine/dsg_shift_bark.wav"
 const TURBO_FLUTTER_PATH := "res://assets/audio/engine/turbo_flutter.wav"
+
+# Echte Reifengeraeusche (Olenchic / Nissan Maxima Handbrake) + zugeschnittene Crash-Pieces
+const TIRE_SQUEAL_LOOP_PATH := "res://assets/audio/tires/tire_squeal_loop.wav"
+const HANDBRAKE_LOOP_PATH := "res://assets/audio/tires/handbrake_lock_loop.wav"
+const CRASH_PIECE_PATHS: Array[String] = [
+	"res://assets/audio/crash/crash_piece_1.wav",
+	"res://assets/audio/crash/crash_piece_2.wav",
+	"res://assets/audio/crash/crash_piece_3.wav",
+	"res://assets/audio/crash/crash_piece_4.wav",
+	"res://assets/audio/crash/crash_piece_5.wav",
+	"res://assets/audio/crash/crash_piece_6.wav",
+	"res://assets/audio/crash/crash_piece_7.wav",
+	"res://assets/audio/crash/crash_piece_8.wav",
+]
 
 const CAR_PROFILES: Dictionary = {
 	"e_scooter": {
@@ -95,41 +107,41 @@ const CAR_PROFILES: Dictionary = {
 	"ferrari_f8_lbwk": {
 		"bank": "f8",
 		"bank_pitch_mult": 0.86, # Rich, velvety Italian F8 V8 howl (ZERO chipmunk pitch!)
-		"bank_mix": 0.56,
-		"mech_mix": 0.58,
+		"bank_mix": 0.82,   # Dediziertes V8-Bank dominant -> kein Phasing durch Doppel-Aufnahme
+		"mech_mix": 0.22,
 		"pitch_mult": 0.96,
-		"sub_gain": 0.42,
+		"sub_gain": 0.26,
 		"turbo_gain": 0.11,
 		"has_turbo": true,
 		"crackle_gain": 0.56,
 		"crackle_pitch": 1.09, # Real recorded exhaust crackle (slightly higher Italian titanium tone)
-		"drive_max": 0.24,
+		"drive_max": 0.16,
 	},
 	"bmw_m4_redeyes": {
 		"bank": "m4",
 		"bank_pitch_mult": 0.90, # Deep raspy German S55/S58 Inline-6 snarl!
-		"bank_mix": 0.64,
-		"mech_mix": 0.50,
+		"bank_mix": 0.84,   # S58-Reihensechszylinder klar statt matschiger Mehrfach-Layer
+		"mech_mix": 0.20,
 		"pitch_mult": 0.92,
-		"sub_gain": 0.48,
+		"sub_gain": 0.30,
 		"turbo_gain": 0.15,
 		"has_turbo": true,
 		"crackle_gain": 0.64,
 		"crackle_pitch": 0.94, # Real recorded exhaust crackle (deeper German M Sport+ tone)
-		"drive_max": 0.30,
+		"drive_max": 0.18,
 	},
 	"lamborghini_aventador": {
 		"bank": "lambo",
 		"bank_pitch_mult": 0.94, # Dedicated thunderous singing Lamborghini exotic roar!
-		"bank_mix": 0.68,
-		"mech_mix": 0.46,
+		"bank_mix": 0.88,   # V12-Singnote sauber, nur noch wenig Generic-Beimischung
+		"mech_mix": 0.16,
 		"pitch_mult": 1.02,
-		"sub_gain": 0.46,
+		"sub_gain": 0.28,
 		"turbo_gain": 0.0,
 		"has_turbo": false,
 		"crackle_gain": 0.68,
 		"crackle_pitch": 1.05, # Real recorded exhaust crackle (signature Lambo crisp burst!)
-		"drive_max": 0.28,
+		"drive_max": 0.18,
 	},
 	"gtr_r35_midnight": {
 		"bank": "mech",
@@ -137,12 +149,12 @@ const CAR_PROFILES: Dictionary = {
 		"bank_mix": 0.0,
 		"mech_mix": 1.0,
 		"pitch_mult": 0.87,
-		"sub_gain": 0.58,
+		"sub_gain": 0.34,
 		"turbo_gain": 0.20,
 		"has_turbo": true,
 		"crackle_gain": 0.60,
 		"crackle_pitch": 0.90, # Real recorded exhaust crackle (deep JDM titanium tone)
-		"drive_max": 0.30,
+		"drive_max": 0.20,
 	},
 }
 
@@ -153,27 +165,35 @@ var _lambo_band_players: Array[AudioStreamPlayer] = []
 var _sub_player: AudioStreamPlayer
 var _turbo_player: AudioStreamPlayer
 var _screech_player: AudioStreamPlayer
+var _handbrake_player: AudioStreamPlayer
 var _nitro_player: AudioStreamPlayer
 var _siren_player: AudioStreamPlayer
 var _rain_amb_player: AudioStreamPlayer
 var _prev_grounded: int = 4
 var _thump_stream: AudioStreamWAV
 var _flutter_player: AudioStreamPlayer
-var _crackle_player: AudioStreamPlayer
-var _crackle_fade: float = 0.0
-var _crackle_target_gain: float = 0.0
+var _shift_bark_player: AudioStreamPlayer
+var _burble_soft_player: AudioStreamPlayer
+var _burble_soft_gain: float = 0.0
+var _lift_time: float = 0.0
+
 var _ui_player: AudioStreamPlayer
 var _fx_pool: Array[AudioStreamPlayer] = []
 var _fx_pool_idx: int = 0
 
 var _shift_soft_stream: AudioStreamWAV
+var _shift_bark_stream: AudioStreamWAV
 var _shift_bang_streams: Array[AudioStreamWAV] = []
-var _crackle_streams: Array[AudioStreamWAV] = []
+
 var _blip_stream: AudioStreamWAV
 var _crash_light_stream: AudioStreamWAV
 var _crash_medium_stream: AudioStreamWAV
 var _crash_heavy_stream: AudioStreamWAV
+var _crash_piece_streams: Array[AudioStreamWAV] = []
+var _crash_piece_samples: Array[PackedFloat32Array] = []
 var _crash_cooldown: float = 0.0
+var _hb_gain_smooth: float = 0.0
+var _squeal_gain_smooth: float = 0.0
 var _repair_stream: AudioStreamWAV
 var _thunder_stream: AudioStream       # Haupt-Blitz
 var _thunder_small_stream: AudioStream # kleiner Blitz
@@ -215,8 +235,18 @@ func _ready() -> void:
 
 	# Keep transient loop players STOPPED until actually active (ZERO background noise floor!)
 	_turbo_player = _make_loop_player(_gen_turbo_whine_loop(), _engine_bus_name, false)
-	_screech_player = _make_loop_player(_gen_screech_loop(), "Master", false)
+	# Echte Aufnahme (Olenchic) als Reifenquietschen, synthetischer Fallback nur bei fehlender Datei.
+	var squeal_wav := _load_looping_wav(TIRE_SQUEAL_LOOP_PATH)
+	if squeal_wav == null:
+		squeal_wav = _gen_screech_loop()
+	_screech_player = _make_loop_player(squeal_wav, "Master", false)
+	# Nissan Maxima Handbremse: blockierende Reifen / gebremster Slide.
+	var hb_wav := _load_looping_wav(HANDBRAKE_LOOP_PATH)
+	if hb_wav == null:
+		hb_wav = _gen_screech_loop()
+	_handbrake_player = _make_loop_player(hb_wav, "Master", false)
 	_nitro_player = _make_loop_player(_gen_nitro_loop(), _exhaust_bus_name, false)
+	_load_crash_pieces()
 	_siren_player = _make_loop_player(_gen_siren_loop(), "Master", false)
 
 	_blip_stream = _gen_ui_blip(880.0, 0.12)
@@ -368,6 +398,7 @@ func _load_engine_and_exhaust_assets() -> void:
 	_sub_player = _make_loop_player(sub_wav, _engine_bus_name, false)
 
 	_shift_soft_stream = _load_oneshot_wav(SHIFT_SOFT_PATH)
+	_shift_bark_stream = _load_oneshot_wav(DSG_SHIFT_BARK_PATH)
 
 	_shift_bang_streams.clear()
 	for p in SHIFT_BANG_PATHS:
@@ -375,24 +406,34 @@ func _load_engine_and_exhaust_assets() -> void:
 		if sw != null:
 			_shift_bang_streams.append(sw)
 
-	_crackle_streams.clear()
-	for p in CRACKLE_PATHS:
-		var cw := _load_oneshot_wav(p)
-		if cw != null:
-			_crackle_streams.append(cw)
-
 	_flutter_player = AudioStreamPlayer.new()
 	_flutter_player.bus = _exhaust_bus_name
 	_flutter_player.stream = _load_oneshot_wav(TURBO_FLUTTER_PATH)
 	add_child(_flutter_player)
 
-	_crackle_player = AudioStreamPlayer.new()
-	_crackle_player.bus = _exhaust_bus_name
-	add_child(_crackle_player)
+	_shift_bark_player = AudioStreamPlayer.new()
+	_shift_bark_player.bus = _exhaust_bus_name
+	add_child(_shift_bark_player)
+
+	# Kurzer weicher Burble (startet gestoppt, wird nur beim Gaswegnehmen eingeblendet).
+	var soft_wav := _load_looping_wav(BURBLE_SOFT_PATH)
+	if soft_wav == null:
+		soft_wav = _gen_burble_fallback_loop()
+	_burble_soft_player = _make_loop_player(soft_wav, _exhaust_bus_name, false)
 
 	# Zero-noise discrete raindrop patter (stays STOPPED when dry! ZERO road/wind noise loops!)
 	_rain_amb_player = _make_loop_player(_gen_soft_rain_patter_loop(2.4), "Master", false)
 	_thump_stream = _gen_suspension_thump()
+
+
+func _load_crash_pieces() -> void:
+	_crash_piece_streams.clear()
+	_crash_piece_samples.clear()
+	for p in CRASH_PIECE_PATHS:
+		var wav := _load_oneshot_wav(p)
+		if wav != null:
+			_crash_piece_streams.append(wav)
+			_crash_piece_samples.append(_wav_samples(wav))
 
 
 func _make_loop_player(wav: AudioStreamWAV, bus_name: String = "Master", auto_start: bool = true) -> AudioStreamPlayer:
@@ -455,51 +496,110 @@ func play_checkpoint_tone() -> void:
 	play_ui_tone(960.0, 0.14)
 
 
-func play_crash_impact(intensity: float = 1.0) -> void:
+## Der lange Crash-Record wird nicht als Ganzes abgespielt: je nach Aufprallstaerke
+## und Beruehrungsdauer werden mehrere zugeschnittene Impact-Pieces ueberlagert.
+func play_crash_impact(intensity: float = 1.0, contact_duration: float = 0.0) -> void:
 	if _crash_cooldown > 0.0:
 		return
-	var clamped := clampf(intensity, 0.15, 1.25)
-	_crash_cooldown = 0.14
+	var sev := clampf(intensity, 0.12, 1.30)
+	var dur := clampf(contact_duration, 0.0, 5.0)
+	var master_vol := float(GameState.settings.get("master_volume", 0.85))
+	var eng_vol := float(GameState.settings.get("engine_volume", 0.80)) * master_vol
+	if eng_vol <= 0.01:
+		return
+
+	_crash_cooldown = 0.18 if dur > 0.4 else 0.12
 	var strm: AudioStreamWAV
-	var g := 0.55
-	var pitch := 1.0
-	if clamped < 0.45:
-		strm = _crash_light_stream
-		g = lerpf(0.32, 0.56, clamped / 0.45)
-		pitch = randf_range(0.92, 1.12)
-	elif clamped < 0.78:
-		strm = _crash_medium_stream
-		g = lerpf(0.54, 0.78, (clamped - 0.45) / 0.33)
-		pitch = randf_range(0.88, 1.06)
+	var g := 0.62
+	if _crash_piece_streams.size() >= 8:
+		strm = _compose_crash(sev, dur)
+		g = clampf(lerpf(0.52, 0.92, sev), 0.45, 0.95)
 	else:
-		strm = _crash_heavy_stream
-		g = lerpf(0.74, 0.94, clampf((clamped - 0.78) / 0.42, 0.0, 1.0))
-		pitch = randf_range(0.84, 1.02)
+		# Fallback: prozedurale Drei-Stufen-Impakte, falls die MP3-Schnitte fehlen.
+		if sev < 0.45:
+			strm = _crash_light_stream
+			g = lerpf(0.32, 0.56, sev / 0.45)
+		elif sev < 0.78:
+			strm = _crash_medium_stream
+			g = lerpf(0.54, 0.78, (sev - 0.45) / 0.33)
+		else:
+			strm = _crash_heavy_stream
+			g = lerpf(0.74, 0.94, clampf((sev - 0.78) / 0.42, 0.0, 1.0))
 	if strm != null:
-		_play_fx_stream(strm, g, pitch)
+		_play_fx_stream(strm, g, randf_range(0.94, 1.05))
+
+
+func _compose_crash(sev: float, dur: float) -> AudioStreamWAV:
+	# [Piece-Index, Offset in Sekunden, Gain]
+	var plan: Array = []
+	plan.append([0, 0.0, lerpf(0.45, 1.0, clampf(sev / 0.95, 0.0, 1.0))])
+	if sev > 0.42:
+		plan.append([1, 0.45, 0.34 * sev])
+		plan.append([3, 0.96, 0.58 * sev])
+	if sev > 0.72:
+		plan.append([4, 1.55, 0.86 * sev])
+		plan.append([5, 2.25, 0.62 * sev])
+	# Laengerer Wandkontakt / Schleifen -> mahlende Metalldebris-Pieces + Ausklang.
+	var grind := clampi(int(dur / 0.85), 0, 3)
+	for i in range(grind):
+		plan.append([6, 0.35 + float(i) * 1.35, 0.34 + 0.12 * sev])
+	if dur > 0.3 or sev > 0.72:
+		plan.append([7, 0.50 + float(grind) * 1.35, 0.26 + 0.30 * sev])
+
+	var total := 0.0
+	for entry in plan:
+		var idx: int = int(entry[0])
+		var off: float = float(entry[1])
+		total = maxf(total, off + float(_crash_piece_streams[idx].get_length()))
+	total = clampf(total, 0.35, 5.6)
+	var count := int(total * float(SAMPLE_RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+
+	for entry in plan:
+		var idx: int = int(entry[0])
+		var off: float = float(entry[1])
+		var gain: float = float(entry[2])
+		if idx >= _crash_piece_samples.size():
+			continue
+		var s := _crash_piece_samples[idx]
+		var start := int(off * float(SAMPLE_RATE))
+		var n := mini(s.size(), count - start)
+		if n <= 0:
+			continue
+		for i in range(n):
+			buf[start + i] += s[i] * gain
+
+	var fade_in := mini(int(0.004 * float(SAMPLE_RATE)), count)
+	var fade_out := mini(int(0.045 * float(SAMPLE_RATE)), count)
+	for i in range(count):
+		var v := buf[i]
+		buf[i] = clampf(v / (1.0 + absf(v) * 0.28), -0.96, 0.96)
+		if i < fade_in:
+			buf[i] *= float(i) / float(fade_in)
+		if i >= count - fade_out:
+			buf[i] *= float(count - i) / float(fade_out)
+	var wav := _pack_pcm16_wav(buf, false)
+	return wav
+
+
+func _wav_samples(wav: AudioStreamWAV) -> PackedFloat32Array:
+	var d := wav.data
+	var n := d.size() / 2
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in range(n):
+		var v := int(d[i * 2]) | (int(d[i * 2 + 1]) << 8)
+		if v >= 32768:
+			v -= 65536
+		out[i] = float(v) / 32768.0
+	return out
 
 
 func play_repair_sound() -> void:
 	if _repair_stream == null:
 		return
 	_play_fx_stream(_repair_stream, 0.78, 1.0)
-
-
-func _trigger_crackle_volley(stream_idx: int, strength: float = 1.0) -> void:
-	if _crackle_streams.is_empty() or not _crackle_player:
-		return
-	var prof := _get_current_profile()
-	var base_gain: float = float(prof.get("crackle_gain", 0.45)) * strength
-	var base_pitch: float = float(prof.get("crackle_pitch", 1.0)) * randf_range(0.94, 1.07)
-	var idx := clampi(stream_idx, 0, _crackle_streams.size() - 1)
-	_crackle_player.stream = _crackle_streams[idx]
-	_crackle_player.pitch_scale = clampf(base_pitch, 0.65, 1.45)
-	_crackle_target_gain = base_gain
-	_crackle_fade = 1.0
-	var master_vol := float(GameState.settings.get("master_volume", 0.85))
-	var eng_vol := float(GameState.settings.get("engine_volume", 0.80)) * master_vol
-	_crackle_player.volume_db = linear_to_db(maxf(0.0001, base_gain * eng_vol))
-	_crackle_player.play()
 
 
 func play_shift_pop(is_downshift: bool = false, nitro_bang: bool = false) -> void:
@@ -516,14 +616,31 @@ func play_shift_pop(is_downshift: bool = false, nitro_bang: bool = false) -> voi
 			_play_fx_stream(st, 0.86, randf_range(0.93, 1.08))
 		if target_car and target_car.visual_builder:
 			target_car.visual_builder.trigger_exhaust_pop_flame(1.35)
-	elif is_downshift:
-		# Authentic rolling downshift exhaust crackle/burble cascade (NO gunshot bang!)
-		_trigger_crackle_volley(3, 0.95)
-	else:
-		# Sporty, refined DCT upshift burble/crackle for normal shifts (NO loud backshot!)
+	elif not is_downshift:
+		# Sporty, refined DCT upshift burble for normal shifts (NO crackle / NO loud backshot!)
 		_shift_cut_timer = 0.036
 		if _shift_soft_stream != null:
 			_play_fx_stream(_shift_soft_stream, 0.36, c_pitch * randf_range(0.94, 1.06))
+
+
+## DSG-Bark: derselbe Burble, aber deutlich schneller und kurz — genau der
+## „Wuff" beim Durchziehen und Schalten unter Last.
+func play_dsg_shift_bark(strength: float = 1.0) -> void:
+	if _shift_bark_stream == null or _shift_bark_player == null:
+		return
+	var master_vol := float(GameState.settings.get("master_volume", 0.85))
+	var eng_vol := float(GameState.settings.get("engine_volume", 0.80)) * master_vol
+	if eng_vol <= 0.01:
+		return
+	_shift_cut_timer = maxf(_shift_cut_timer, 0.045)
+	var prof := _get_current_profile()
+	var c_pitch := lerpf(1.0, float(prof.get("crackle_pitch", 1.0)), 0.30)
+	_shift_bark_player.stream = _shift_bark_stream
+	_shift_bark_player.pitch_scale = clampf(
+		(1.62 + strength * 0.34 + randf_range(-0.05, 0.05)) * c_pitch, 1.45, 2.25)
+	_shift_bark_player.volume_db = linear_to_db(
+		maxf(0.0001, clampf(0.58 * strength * eng_vol, 0.0, 0.85)))
+	_shift_bark_player.play()
 
 
 func on_gear_shifted(new_gear: int) -> void:
@@ -540,6 +657,9 @@ func on_gear_shifted(new_gear: int) -> void:
 		play_shift_pop(false, true)
 	elif is_down:
 		play_shift_pop(true, false)
+	elif target_car.throttle_input > 0.82 and target_car.rpm > 4600.0:
+		# Gänge voll durchgezogen und dann geschaltet -> kurzer, schneller DSG-Bark.
+		play_dsg_shift_bark(clampf((target_car.rpm - 3800.0) / 3200.0, 0.70, 1.25))
 	elif target_car.throttle_input > 0.25:
 		play_shift_pop(false, false)
 
@@ -646,25 +766,37 @@ func _process(delta: float) -> void:
 		if target_car.nitro_active:
 			throttle = 1.0
 
-		# Throttle lift-off -> authentic rolling exhaust crackle & burble cascade (all 4 cars, individually tuned!)
+		# Gas wegnehmen -> kurzer weicher Burble, geschwindigkeitsabhaengig
+		# (leise bei niedrigem Tempo, laenger/staerker bei hohem).
+		var lift_active := throttle < 0.28 and rpm > 2100.0 and target_car.speed_kmh > 18.0
 		if throttle > 0.38:
 			_throttle_hold_time = minf(_throttle_hold_time + dt, 3.0)
-			if _crackle_player and _crackle_player.playing and throttle > 0.55:
-				# Smoothly cut overrun burble the instant player stomps back on the gas!
-				_crackle_fade = maxf(0.0, _crackle_fade - dt * 16.0)
-				_crackle_player.volume_db = linear_to_db(maxf(0.0001, _crackle_target_gain * _crackle_fade * eng_vol))
-				if _crackle_fade <= 0.01:
-					_crackle_player.stop()
+			_lift_time = 0.0
 		else:
-			if _prev_throttle > 0.38 and _throttle_hold_time > 0.15 and rpm > 2750.0 and _overrun_cooldown <= 0.0:
-				var c_gain := float(prof.get("crackle_gain", 0.0))
-				if c_gain > 0.02:
-					var rpm_strength := clampf((rpm - 2400.0) / 4800.0, 0.55, 1.15)
-					_trigger_crackle_volley(randi() % 3, rpm_strength)
-					_overrun_cooldown = 0.55
-				if has_turbo and rpm > 4800.0:
-					_play_turbo_flutter(clampf((rpm - 4400.0) / 4000.0, 0.4, 1.0))
+			if _prev_throttle > 0.38 and has_turbo and rpm > 4800.0:
+				_play_turbo_flutter(clampf((rpm - 4400.0) / 4000.0, 0.4, 1.0))
 			_throttle_hold_time = maxf(0.0, _throttle_hold_time - dt * 3.0)
+			if lift_active:
+				_lift_time += dt
+			else:
+				_lift_time = 0.0
+
+		var speed := target_car.speed_kmh
+		var fast_t := smoothstep(110.0, 190.0, speed)
+		var base_gain := clampf(float(prof.get("crackle_gain", 0.0)) * 0.85, 0.0, 0.62) * eng_vol
+		var soft_target := 0.0
+		if lift_active:
+			# Sanftes Abklingen, damit der Effekt besonders bei niedrigem Tempo
+			# nicht zu lange nachklingt (und beim Schalten nicht stoert).
+			var decay := clampf(1.0 - _lift_time * lerpf(0.42, 0.16, fast_t), 0.18, 1.0)
+			soft_target = base_gain * lerpf(0.55, 1.0, clampf(speed / 150.0, 0.0, 1.0)) * decay
+		var soft_rate := 14.0 if lift_active else 8.0
+		_burble_soft_gain = lerpf(_burble_soft_gain, soft_target, 1.0 - exp(-soft_rate * dt))
+
+		var c_pitch := float(prof.get("crackle_pitch", 1.0))
+		var rpm_p := clampf((rpm - 2100.0) / 6000.0, 0.0, 1.0)
+		_set_loop_active(_burble_soft_player, _burble_soft_gain,
+			clampf(lerpf(0.88, 1.22, rpm_p) * c_pitch, 0.70, 1.55))
 
 		_prev_throttle = throttle
 
@@ -721,10 +853,19 @@ func _process(delta: float) -> void:
 		var turbo_gain := boost * turbo_base * eng_vol * (1.35 if target_car.nitro_active else 1.0)
 		_set_loop_active(_turbo_player, turbo_gain, lerpf(0.75, 2.45, clampf(rpm_norm * 0.8 + throttle * 0.25, 0.0, 1.15)))
 
-		# Clean harmonic tire squeal on drift/slip (ZERO white noise; hard-stopped when not sliding!)
-		var slip := target_car.slip_intensity if target_car.speed_kmh > 22.0 else 0.0
-		var screech_gain := clampf((slip - 0.22) * 0.34, 0.0, 0.24) * sfx_vol
-		_set_loop_active(_screech_player, screech_gain, lerpf(0.86, 1.24, slip))
+		# Echte Aufnahme: Reifenquietschen bei Drift, Slide und durchdrehenden Raedern.
+		var spin := target_car.wheel_spin_intensity if target_car.speed_kmh > 8.0 else 0.0
+		var squeal_target := clampf((spin - 0.14) * 1.10, 0.0, 0.65) * sfx_vol
+		_squeal_gain_smooth = lerpf(_squeal_gain_smooth, squeal_target, 1.0 - exp(-12.0 * dt))
+		_set_loop_active(_screech_player, _squeal_gain_smooth, lerpf(0.90, 1.14, spin))
+
+		# Nissan Maxima Handbremse: blockierende Hinterraeder bei gezogener Handbremse.
+		var locked := target_car.handbrake_active and target_car.speed_kmh > 11.0 and target_car.forward_speed > 2.0
+		var hb_target := (0.66 if locked else 0.0) * sfx_vol
+		var hb_rate := 16.0 if locked else 9.0
+		_hb_gain_smooth = lerpf(_hb_gain_smooth, hb_target, 1.0 - exp(-hb_rate * dt))
+		_set_loop_active(_handbrake_player, _hb_gain_smooth,
+			lerpf(0.94, 1.08, clampf(target_car.speed_kmh / 120.0, 0.0, 1.0)))
 
 		# Nitro jet roar (hard-stopped unless Nitro is active!)
 		var nitro_gain := (0.32 * sfx_vol) if target_car.nitro_active else 0.0
@@ -748,7 +889,13 @@ func _process(delta: float) -> void:
 		_set_loop_active(_sub_player, 0.0, 1.0)
 		_set_loop_active(_turbo_player, 0.0, 1.0)
 		_set_loop_active(_screech_player, 0.0, 1.0)
+		_set_loop_active(_handbrake_player, 0.0, 1.0)
+		_set_loop_active(_burble_soft_player, 0.0, 1.0)
 		_set_loop_active(_nitro_player, 0.0, 1.0)
+		_squeal_gain_smooth = 0.0
+		_hb_gain_smooth = 0.0
+		_burble_soft_gain = 0.0
+		_lift_time = 0.0
 
 	# Rain droplets ONLY play when actively raining (> 0.12) & outdoors; hard-stopped (0.000) otherwise!
 	if _rain_amb_player:
@@ -780,17 +927,21 @@ func _update_rpm_locked_bank(
 		var center_rpm: float = band_rpms[i]
 		var prev_rpm: float = band_rpms[i - 1] if i > 0 else 650.0
 		var next_rpm: float = band_rpms[i + 1] if i < cnt - 1 else 9600.0
-		var w := 0.0
-		if rpm_clamped >= prev_rpm and rpm_clamped <= center_rpm:
-			var u := (rpm_clamped - prev_rpm) / maxf(1.0, center_rpm - prev_rpm)
-			w = sin(u * PI * 0.5)
-		elif rpm_clamped > center_rpm and rpm_clamped <= next_rpm:
-			var u := (next_rpm - rpm_clamped) / maxf(1.0, next_rpm - center_rpm)
-			w = sin(u * PI * 0.5)
-		elif i == 0 and rpm_clamped < prev_rpm:
-			w = 1.0
-		elif i == cnt - 1 and rpm_clamped > next_rpm:
-			w = 1.0
+		# Schmale Ueberblende genau an den Bandgrenzen: ausserhalb laeuft genau
+		# EIN Sample. Breite Ueberlagerung zweier Grundtoene erzeugt Schwebungen.
+		var mid_lo := 0.0
+		var mid_hi := 99999.0
+		if i > 0:
+			mid_lo = (band_rpms[i - 1] + center_rpm) * 0.5
+		if i < cnt - 1:
+			mid_hi = (center_rpm + band_rpms[i + 1]) * 0.5
+		var t_lo := clampf(maxf(1.0, center_rpm - prev_rpm) * 0.11, 55.0, 260.0)
+		var t_hi := clampf(maxf(1.0, next_rpm - center_rpm) * 0.11, 55.0, 260.0)
+		var w := 1.0
+		if i > 0:
+			w *= smoothstep(mid_lo - t_lo, mid_lo + t_lo, rpm_clamped)
+		if i < cnt - 1:
+			w *= 1.0 - smoothstep(mid_hi - t_hi, mid_hi + t_hi, rpm_clamped)
 		var pitch := clampf((rpm_clamped / center_rpm) * pitch_mult, 0.50, 2.25)
 		var presence := lerpf(0.78, 1.24, clampf((rpm_clamped - 2400.0) / 5600.0, 0.0, 1.0))
 		var g := w * mix * 0.62 * presence * gain_scale
@@ -896,6 +1047,35 @@ func _gen_screech_loop() -> AudioStreamWAV:
 		var vib := 0.012 * sin(TAU * 7.0 * u)
 		var s := sin(TAU * (c1 * u + vib)) * 0.52 + sin(TAU * (c2 * u - vib * 1.3)) * 0.28 + sin(TAU * c3 * u) * 0.14
 		buf[i] = tanh(s * 1.25) * mod * 0.48
+	return _pack_pcm16_wav(buf, true)
+
+
+func _gen_burble_fallback_loop() -> AudioStreamWAV:
+	# Synthetischer Ersatz, falls das echte Burble-WAV fehlt: kurze verrauschte Pops.
+	var dur := 0.9
+	var count := int(SAMPLE_RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7712
+	var t := 0.0
+	while t < dur - 0.06:
+		var pop_dur := rng.randf_range(0.025, 0.065)
+		var amp := rng.randf_range(0.28, 0.72)
+		var freq := rng.randf_range(430.0, 1450.0)
+		var decay := rng.randf_range(38.0, 95.0)
+		var start := int(t * float(SAMPLE_RATE))
+		var n := mini(int(pop_dur * float(SAMPLE_RATE)), count - start)
+		for i in range(n):
+			var lt := float(i) / float(SAMPLE_RATE)
+			var env := smoothstep(0.0, 0.002, lt) * exp(-lt * decay)
+			var tone := sin(TAU * freq * lt) * 0.6 + randf_range(-0.4, 0.4)
+			buf[start + i] += tone * env * amp
+		t += pop_dur + rng.randf_range(0.018, 0.045)
+	var f := mini(int(0.05 * float(SAMPLE_RATE)), count)
+	for i in range(f):
+		var u := float(i) / float(f)
+		buf[count - f + i] = lerpf(buf[count - f + i], buf[i], u)
 	return _pack_pcm16_wav(buf, true)
 
 

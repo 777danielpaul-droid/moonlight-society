@@ -46,6 +46,8 @@ var nitro_active: bool = false
 var is_drifting: bool = false
 var drift_angle_deg: float = 0.0
 var slip_intensity: float = 0.0
+var wheel_spin_intensity: float = 0.0   # 0..1 – Reifen durchdrehen / Slides fuer Reifenquietschen
+var contact_duration: float = 0.0       # aktive Karosserie-Beruehrung (fuer Crash-Sound-Komposition)
 var current_steer_angle: float = 0.0
 var is_braking: bool = false
 var throttle_input: float = 0.0
@@ -71,6 +73,7 @@ var _scrape_cooldown: float = 0.0
 var _last_contact_local: Vector3 = Vector3.ZERO
 var _last_contact_inward: Vector3 = Vector3.ZERO
 var _has_recent_contact: bool = false
+var _no_contact_time: float = 0.0
 var _spark_emitter: GPUParticles3D
 
 # Drift scoring
@@ -375,6 +378,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var n_contacts := state.get_contact_count()
 	if n_contacts <= 0 or not visual_builder or not visual_builder.chassis_root:
 		_has_recent_contact = false
+		_no_contact_time += state.step
+		if _no_contact_time > 0.18:
+			contact_duration = 0.0
 		return
 
 	var ch := visual_builder.chassis_root
@@ -422,7 +428,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	if not found_body_hit:
 		_has_recent_contact = false
+		_no_contact_time += state.step
+		if _no_contact_time > 0.18:
+			contact_duration = 0.0
 		return
+
+	# Kontaktdauer fuer den Crash-Sound: laufendes Streifen/Kraechen wird laenger
+	# und intensiver abgemischt als ein kurzer Aufprall.
+	_no_contact_time = 0.0
+	contact_duration = minf(contact_duration + state.step, 6.0)
 
 	_last_contact_local = best_pos
 	_last_contact_inward = best_inward
@@ -524,6 +538,9 @@ func reset_to_pose(pos: Vector3, yaw_rad: float) -> void:
 	_damage_cooldown = 0.65
 	_scrape_cooldown = 0.65
 	_has_recent_contact = false
+	contact_duration = 0.0
+	_no_contact_time = 0.0
+	wheel_spin_intensity = 0.0
 
 
 func refill_nitro() -> void:
@@ -893,6 +910,14 @@ func _update_visuals_and_smoke(dt: float, accel: float, brake: float, steer: flo
 	_wheel_spin -= (forward_speed * dt) / wheel_radius
 	if not handbrake_active:
 		_rear_wheel_spin -= (forward_speed * dt) / wheel_radius
+
+	# Reifen durchdrehen (Burnout/Ampeln-Start) oder seitlicher Slide -> Quietschen.
+	var launch_spin := clampf((throttle_input - 0.32) / 0.68, 0.0, 1.0) \
+		* clampf((34.0 - speed_kmh) / 34.0, 0.0, 1.0)
+	if nitro_active:
+		launch_spin = maxf(launch_spin, 0.55 * clampf((45.0 - speed_kmh) / 45.0, 0.0, 1.0))
+	var slide_spin := clampf((slip_intensity - 0.18) / 0.82, 0.0, 1.0)
+	wheel_spin_intensity = clampf(maxf(launch_spin, slide_spin), 0.0, 1.0)
 	var target_pitch := (0.030 if nitro_active else 0.016) * accel - (0.032 if is_braking else 0.0) * maxf(brake, 0.60 if handbrake_active else 0.0)
 	var target_roll := clampf(-steer * clampf(speed_kmh / 150.0, 0.0, 1.0) * 0.042 - lateral_speed * 0.0045, -0.062, 0.062)
 	_smooth_pitch = lerpf(_smooth_pitch, target_pitch, 1.0 - exp(-9.0 * dt))

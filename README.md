@@ -1,8 +1,11 @@
 # Moonlight Society — 3D Open-World Neon Streetracing (Godot 4 Forward+)
 
+godot --path "/Users/danielpaul/Desktop/MoonlightSociety Kopie"
+
 Ein spielbares 3D-Open-World-Streetracing-Spiel fuer **Godot 4 (Forward+)** mit einem **Ferrari F8 Tributo Liberty Walk Widebody** in einer regnerischen Neon-Nachtstadt.
 
 ## Steuerung (PC)
+
 - **W / Pfeil hoch**: Beschleunigen
 - **S / Pfeil runter**: Bremsen / Rueckwaertsgang
 - **A / D (Pfeil links/rechts)**: Lenken (geschwindigkeitsabhaengig)
@@ -16,5 +19,6 @@ Ein spielbares 3D-Open-World-Streetracing-Spiel fuer **Godot 4 (Forward+)** mit 
 - **ESC**: Pausemenue
 
 ## Starten
+
 - **Direkt spielen**: `godot --path /Users/danielpaul/Desktop/MoonlightSociety`
 - **Im Godot-Editor oeffnen**: `godot -e --path /Users/danielpaul/Desktop/MoonlightSociety`

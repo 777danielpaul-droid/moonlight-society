@@ -3,28 +3,29 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgtpsanah5y7d"
-path="res://.godot/imported/Facade003_1K-JPG_NormalGL.jpg-f8130b8616a3f44b8520cbcc4077bc12.ctex"
+path.s3tc="res://.godot/imported/Facade003_1K-JPG_NormalGL.jpg-f8130b8616a3f44b8520cbcc4077bc12.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr/Facade003/Facade003_1K-JPG_NormalGL.jpg"
-dest_files=["res://.godot/imported/Facade003_1K-JPG_NormalGL.jpg-f8130b8616a3f44b8520cbcc4077bc12.ctex"]
+dest_files=["res://.godot/imported/Facade003_1K-JPG_NormalGL.jpg-f8130b8616a3f44b8520cbcc4077bc12.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

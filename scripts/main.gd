@@ -20,6 +20,7 @@ var env_controller: EnvironmentController
 var city_builder: CityBuilder
 var player_car: CarController
 var player_character: PlayerCharacter
+var eve_character: EveCharacter
 var chase_camera: ChaseCamera
 var rain_system: RainSystem
 var skidmark_manager: SkidmarkManager
@@ -27,6 +28,8 @@ var car_audio: CarAudio
 var race_manager: RaceManager
 var police_manager: PoliceManager
 var traffic_manager: TrafficManager
+var svj_girl_npc: Node3D # Special-NPC "Teal-Haired Girl" (faehrt den SVJ), siehe living_city/svj_girl_npc.gd
+var jace_npc: Node3D # Special-NPC "Jace" (Rivale, faehrt den BMW M4 RedEyes), siehe living_city/jace_npc.gd
 var delivery_manager: DeliveryManager
 var dialogue_ui: DialogueUI
 var sleep_ui: SleepUI
@@ -85,8 +88,18 @@ func _build_world_and_systems() -> void:
 	player_character.name = "PlayerCharacter"
 	player_character.camera_ref = chase_camera
 	add_child(player_character)
-	# Roller-Fahrer immer passend zum gewaehlten Fahrzeug halten (z.B. nach Garage/Laden).
-	GameState.car_config_changed.connect(func() -> void: call_deferred("_sync_scooter_rider"))
+
+	# Eve (silberhaarige Exorzistin) – steht zunaechst neben dem Auto und
+	# uebernimmt den Fahrersitz, sobald der Lamborghini Aventador SVJ gewaehlt wird.
+	eve_character = EveCharacter.new()
+	eve_character.name = "Eve"
+	eve_character.camera_ref = chase_camera
+	eve_character.car_ref = player_car
+	add_child(eve_character)
+	eve_character.spawn_beside_car(player_car)
+
+	# Fahrer-/Rider-Modelle immer passend zum gewaehlten Fahrzeug halten.
+	GameState.car_config_changed.connect(func() -> void: call_deferred("_sync_vehicle_characters"))
 
 	rain_system = RainSystem.new()
 	rain_system.name = "RainSystem"
@@ -128,6 +141,23 @@ func _build_world_and_systems() -> void:
 	traffic_manager.car_audio = car_audio
 	add_child(traffic_manager)
 	traffic_manager.build_traffic()
+
+	# Special-NPC "Teal-Haired Girl": faehrt den SVJ durch die Stadt, haelt an Tankstellen /
+	# Parkbuchten, steigt aus, haengt rum, isst Pommes und faehrt weiter.
+	svj_girl_npc = load("res://scripts/living_city/svj_girl_npc.gd").new()
+	svj_girl_npc.name = "SvjGirlNPC"
+	svj_girl_npc.city_builder = city_builder
+	svj_girl_npc.traffic_manager = traffic_manager
+	svj_girl_npc.player_car = player_car
+	add_child(svj_girl_npc)
+
+	# Special-NPC "Jace" (unser Konkurrent): faehrt den BMW M4 RedEyes, steht an Treffpunkten und redet mit NPCs.
+	jace_npc = load("res://scripts/living_city/jace_npc.gd").new()
+	jace_npc.name = "JaceNPC"
+	jace_npc.city_builder = city_builder
+	jace_npc.traffic_manager = traffic_manager
+	jace_npc.player_car = player_car
+	add_child(jace_npc)
 
 	delivery_manager = DeliveryManager.new()
 	delivery_manager.name = "DeliveryManager"
@@ -198,7 +228,10 @@ func _connect_signals() -> void:
 	)
 	player_car.engine_blown_event.connect(_on_engine_blown)
 	player_car.damage_taken.connect(func(amount: float, new_health: float, _zone: String):
-		car_audio.play_crash_impact(clampf(amount / 18.0, 0.35, 1.0))
+		car_audio.play_crash_impact(
+			clampf(amount / 18.0, 0.35, 1.0),
+			player_car.contact_duration
+		)
 		chase_camera.add_impact_shake(clampf(amount / 16.0, 0.25, 1.0))
 		if new_health < 35.0 and _low_health_warn_cd <= 0.0:
 			hud.show_toast("FAHRZEUG STARK BESCHAEDIGT (%.0f%%) — WERKSTATT AUFSUCHEN!" % new_health, 3.6, UITheme.COL_PINK)
@@ -367,6 +400,8 @@ func _enter_start_menu() -> void:
 
 	player_car.controls_enabled = false
 	player_car.reset_to_pose(city_builder.player_default_spawn, 0.26)
+	if eve_character and eve_character.is_driving():
+		eve_character.dismount_to_car_side(player_car)
 	chase_camera.set_orbit_mode(true, 5.8, 1.55, 0.24)
 
 
@@ -381,37 +416,57 @@ func _enter_driving() -> void:
 	police_manager.set_suspended(false)
 	if traffic_manager:
 		traffic_manager.set_suspended(false)
+	if svj_girl_npc:
+		svj_girl_npc.call("set_suspended", false)
+	if jace_npc:
+		jace_npc.call("set_suspended", false)
 
 	player_car.controls_enabled = not race_manager.in_countdown
 	chase_camera.set_orbit_mode(false)
 	_sync_parked_vehicles_visibility()
 	if get_viewport():
 		get_viewport().gui_release_focus()
-	_sync_scooter_rider()
+	_sync_vehicle_characters()
 
 
-## Beim Einsteigen auf den E-Scooter sieht man, wie die Figur zum Roller geht und
-## aufs Trittbrett steigt. Bei allen anderen Fahrzeugen: direkt einsteigen.
+## Beim Einsteigen auf den E-Scooter / in den SVJ sieht man, wie die Figur zum
+## Fahrzeug geht und einsteigt. Bei allen anderen Fahrzeugen: direkt einsteigen.
 func _enter_driving_animated() -> void:
-	if GameState.selected_car_id == "e_scooter" and player_character and not _mounting_vehicle:
+	if _mounting_vehicle:
+		return
+	if GameState.selected_car_id == "e_scooter" and player_character:
 		_mounting_vehicle = true
 		player_car.controls_enabled = false
 		await player_character.play_mount_scooter(player_car)
 		_mounting_vehicle = false
+	elif GameState.selected_car_id == "lamborghini_aventador" and eve_character and not eve_character.is_driving():
+		_mounting_vehicle = true
+		player_car.controls_enabled = false
+		await eve_character.play_mount(player_car)
+		_mounting_vehicle = false
 	_enter_driving()
 
 
-## Haelt den sichtbaren Roller-Fahrer passend zum gewaehlten Fahrzeug.
-func _sync_scooter_rider() -> void:
-	if not player_character or not player_car:
+## Haelt die sichtbaren Fahrer passend zum gewaehlten Fahrzeug:
+## Wise auf dem E-Scooter, Eve auf dem Fahrersitz des Aventador SVJ.
+func _sync_vehicle_characters() -> void:
+	if not player_car:
 		return
-	if mode == AppMode.ON_FOOT or _mounting_vehicle:
-		return
-	var on_scooter: bool = GameState.selected_car_id == "e_scooter"
-	if on_scooter and not player_character.is_riding():
-		player_character.attach_as_rider_instant(player_car)
-	elif not on_scooter and player_character.is_riding():
-		player_character.end_riding()
+	if player_character and mode != AppMode.ON_FOOT and not _mounting_vehicle:
+		var on_scooter: bool = GameState.selected_car_id == "e_scooter"
+		if on_scooter and not player_character.is_riding():
+			player_character.attach_as_rider_instant(player_car)
+		elif not on_scooter and player_character.is_riding():
+			player_character.end_riding()
+
+	if eve_character:
+		var svj_active: bool = GameState.selected_car_id == "lamborghini_aventador"
+		if svj_active and mode == AppMode.DRIVING and not _mounting_vehicle:
+			if not eve_character.is_driving() and not eve_character.is_mounting():
+				eve_character.enter_car_instant(player_car)
+		elif (not svj_active or mode == AppMode.ON_FOOT or mode == AppMode.START_MENU or mode == AppMode.GARAGE):
+			if eve_character.is_driving() or eve_character.is_mounting():
+				eve_character.dismount_to_car_side(player_car)
 
 
 func _restore_saved_parked_vehicles() -> void:
@@ -580,6 +635,8 @@ func _enter_on_foot() -> void:
 	player_car.controls_enabled = false
 	player_car.linear_velocity *= 0.12
 	player_car.angular_velocity = Vector3.ZERO
+	if eve_character and (eve_character.is_driving() or eve_character.is_mounting()):
+		eve_character.dismount_to_car_side(player_car)
 	player_character.spawn_beside_car(player_car)
 	rain_system.follow_target = player_character
 	chase_camera.set_on_foot_mode(true, player_character, player_car.global_rotation.y)
@@ -745,6 +802,10 @@ func _enter_garage() -> void:
 	police_manager.set_suspended(true)
 	if traffic_manager:
 		traffic_manager.set_suspended(true)
+	if svj_girl_npc:
+		svj_girl_npc.call("set_suspended", true)
+	if jace_npc:
+		jace_npc.call("set_suspended", true)
 	menu_manager.hide_all()
 	hud.set_hud_visible(false)
 	garage_ui.open_garage()
@@ -979,7 +1040,8 @@ func _process(delta: float) -> void:
 			var inside_rest := city_builder.asian_restaurant != null and player_character.global_position.distance_to(city_builder.asian_restaurant.global_position) < 5.5
 			var inside_venue := city_builder.walkable_venues != null and city_builder.walkable_venues.is_player_inside_any(player_character.global_position)
 			var inside_burglary: bool = burglary_house != null and burglary_house.is_inside(player_character.global_position)
-			rain_system.is_indoors = inside_home or inside_rest or inside_venue or inside_burglary
+			var inside_club := city_builder.nightclub != null and city_builder.nightclub.is_player_inside(player_character.global_position)
+			rain_system.is_indoors = inside_home or inside_rest or inside_venue or inside_burglary or inside_club
 		if inside_home and not _was_inside_home:
 			_was_inside_home = true
 			_open_home_sleep_menu()

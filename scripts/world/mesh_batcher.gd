@@ -216,7 +216,7 @@ func commit_to_node(parent: Node3D, prefix: String, cast_shadows: bool = true, v
 			var mi := MeshInstance3D.new()
 			mi.name = "%s_%d" % [prefix, idx]
 			mi.mesh = arr_mesh
-			mi.material_override = mat
+			mi.material_override = MaterialUpgrader.swap_material(mat) # Schalter: --pbr
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if vis_end > 0.0:
 				mi.visibility_range_end = vis_end

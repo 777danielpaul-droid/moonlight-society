@@ -37,8 +37,8 @@ var _gait_blend: float = 0.0
 var _walk_phase: float = 0.0
 var _collider: CollisionShape3D
 
-## Koerpergroesse der Spielerfigur (+15 % gegenueber dem alten Wert von 1,72 m).
-const PLAYER_SCALE: float = 1.0925
+## Koerpergroesse der Spielerfigur (frueher +15 % gegenueber 1,72 m, jetzt 5 % kleiner -> ca. 1,79 m).
+const PLAYER_SCALE: float = 1.0379
 const PLAYER_HEIGHT: float = 1.72 * PLAYER_SCALE
 
 ## Wird gesendet, wenn die Aufsteig-Animation auf den Roller fertig ist.
