@@ -19,6 +19,9 @@ var _right_leg: Node3D
 var _head_pivot: Node3D
 var _tag: Label3D
 
+static var _model_cache: Dictionary = {}
+
+var _model_base_y: float = 0.0
 var _phase: float = 0.0
 var _home_spot: Vector3 = Vector3.ZERO
 var _wander_target: Vector3 = Vector3.ZERO
@@ -80,7 +83,7 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 		_wander_timer -= dt
 		if _wander_timer <= 0.0:
 			_wander_timer = randf_range(3.5, 7.5)
-			var rad := 1.1 if _is_indoors else 2.6
+			var rad := 1.1 if _is_indoors else float(npc_def.get("wander_radius", 2.6))
 			var a := randf() * TAU
 			_wander_target = _home_spot + Vector3(cos(a) * rad, 0.0, sin(a) * rad)
 		var to_w := _wander_target - global_position
@@ -100,7 +103,7 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 			rotation.y = lerp_angle(rotation.y, pyaw, 1.0 - exp(-7.0 * dt))
 
 	if _body_root:
-		_body_root.position.y = sin(_phase * 2.4) * 0.014
+		_body_root.position.y = _model_base_y + sin(_phase * 2.4) * 0.014
 	if moving:
 		var sw := sin(_phase * 6.5) * 0.42
 		if _left_leg: _left_leg.rotation.x = sw
@@ -124,6 +127,24 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 func _build_character_mesh() -> void:
 	_body_root = Node3D.new()
 	add_child(_body_root)
+
+	# Optionale echte 3D-Figur (z. B. Ivy) statt der simplen Kisten-Person.
+	var model_path := str(npc_def.get("model_path", ""))
+	if model_path != "":
+		var ps: PackedScene = _load_model(model_path)
+		if ps:
+			var inst: Node = ps.instantiate()
+			_body_root.add_child(inst)
+			if inst is Node3D:
+				var box := _world_aabb(inst as Node3D)
+				if box.size.y > 0.01:
+					var s := 1.72 / box.size.y
+					var bottom := box.position.y - global_position.y
+					_body_root.scale = Vector3(s, s, s)
+					_model_base_y = -bottom * s
+					_body_root.position.y = _model_base_y
+			_build_tag()
+			return
 
 	var jacket := _mat(npc_def.get("jacket", Color(0.25, 0.35, 0.55)), 0.62)
 	var pants := _mat(npc_def.get("pants", Color(0.14, 0.15, 0.19)), 0.78)
@@ -170,6 +191,10 @@ func _build_character_mesh() -> void:
 	_add_box(_right_leg, Vector3(0.15, 0.68, 0.16), Vector3(0.0, -0.34, 0.0), pants)
 	_add_box(_right_leg, Vector3(0.16, 0.10, 0.24), Vector3(0.0, -0.71, 0.04), shoe)
 
+	_build_tag()
+
+
+func _build_tag() -> void:
 	_tag = Label3D.new()
 	_tag.font_size = 34
 	_tag.pixel_size = 0.0046
@@ -179,6 +204,33 @@ func _build_character_mesh() -> void:
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.visibility_range_end = 28.0
 	add_child(_tag)
+	_refresh_tag()
+
+
+func _load_model(path: String) -> PackedScene:
+	if _model_cache.has(path):
+		return _model_cache[path]
+	var ps := load(path) as PackedScene
+	if ps:
+		_model_cache[path] = ps
+	return ps
+
+
+## Welt-AABB des geladenen Modells (fuer exakte Hoehen-Normalisierung).
+func _world_aabb(root: Node3D) -> AABB:
+	var total := AABB()
+	var first := true
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.mesh.get_aabb()
+		if first:
+			total = b
+			first = false
+		else:
+			total = total.merge(b)
+	return total
 
 
 func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> void:

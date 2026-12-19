@@ -429,9 +429,11 @@ func _process(delta: float) -> void:
 	if current_weather == "storm" and _w_rain > 0.72:
 		_lightning_timer -= delta
 		if _lightning_timer <= 0.0:
-			_lightning_flash = randf_range(0.85, 1.35)
-			_lightning_timer = randf_range(5.5, 14.0)
-			thunder_triggered.emit(clampf(_lightning_flash, 0.6, 1.0))
+			# Etwa 40% grosse Haupt-Blitze, 60% kleinere, nahere Blitze.
+			var is_main := randf() < 0.40
+			_lightning_flash = randf_range(0.95, 1.35) if is_main else randf_range(0.35, 0.80)
+			_lightning_timer = randf_range(7.0, 16.0) if is_main else randf_range(4.0, 10.0)
+			thunder_triggered.emit(clampf(_lightning_flash, 0.35, 1.0))
 	_lightning_flash = maxf(0.0, _lightning_flash - delta * 3.8)
 
 	_update_atmosphere(delta, false)

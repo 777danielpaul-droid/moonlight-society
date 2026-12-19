@@ -10,6 +10,7 @@ signal gear_shifted(new_gear: int)
 signal nitro_refilled()
 signal damage_taken(amount: float, new_health: float, zone: String)
 signal car_repaired()
+signal engine_blown_event()
 
 # Performance & Tuning Parameters (updated live from GameState)
 var accel_rate_base: float = 21.5      # m/s^2 (~0-100 km/h in ~3.0s)
@@ -56,6 +57,13 @@ var controls_enabled: bool = true
 # Vehicle Damage Model (0..100% health + real 3D localized dents, scratches & glass cracks)
 var car_health: float = 100.0
 var zone_damage: Dictionary = {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0}
+
+# Hochdrehender Performance-Motor: im letzten Gang kein Drehzahlbegrenzer.
+# Ueber 10.000 U/min platzt der Motor -> Wagen muss in der Werkstatt repariert werden.
+const ENGINE_BLOW_RPM: float = 10000.0
+static var _blown_cars: Dictionary = {}
+var engine_blown: bool = false
+var _is_performance_car: bool = false
 var _prev_horiz_vel: Vector3 = Vector3.ZERO
 var _prev_lin_vel: Vector3 = Vector3.ZERO
 var _damage_cooldown: float = 0.0
@@ -153,6 +161,8 @@ func apply_game_state_config() -> void:
 
 	has_nitro = bool(cat.get("has_nitro", true))
 	_is_economy_car = (cid == "peugeot_106_rallye" or cid == "e_scooter")
+	_is_performance_car = (cid == "ferrari_f8_lbwk")
+	engine_blown = bool(_blown_cars.get(cid, false))
 
 	accel_rate_base = 22.0 * base_power * (1.0 + (eng_lvl - 1) * 0.14 + (turbo_lvl - 1) * 0.08)
 	var spd_step_eng := 8.0 if _is_economy_car else 18.0
@@ -164,6 +174,10 @@ func apply_game_state_config() -> void:
 	drift_multiplier = base_drift
 	nitro_accel_bonus = (18.0 * (1.0 + (turbo_lvl - 1) * 0.14)) if has_nitro else 0.0
 	nitro_speed_bonus_kmh = 52.0 if has_nitro else 0.0
+	if _is_performance_car and has_nitro:
+		# Nitro schiebt den Ferrari erst jenseits der 400 km/h - aber nur,
+		# wenn man es im sechsten Gang zum exakten Zeitpunkt zuschaltet.
+		nitro_speed_bonus_kmh = 110.0
 
 	if cid == "e_scooter":
 		_gear_max_speeds = [52.0]
@@ -171,6 +185,9 @@ func apply_game_state_config() -> void:
 		# 5-Gang-Econobox mit moderater Endgeschwindigkeit (~150 km/h):
 		# spürbar zügiger als vorher, aber weit entfernt von den Supercars.
 		_gear_max_speeds = [38.0, 68.0, 96.0, 124.0, 156.0]
+	elif _is_performance_car:
+		# Genau SECHS Gaenge - der sechste hat keinen Drehzahlbegrenzer.
+		_gear_max_speeds = [76.0, 128.0, 184.0, 244.0, 300.0, 380.0]
 	else:
 		_gear_max_speeds = GEAR_MAX_SPEEDS.duplicate()
 
@@ -653,7 +670,8 @@ func _physics_process(delta: float) -> void:
 				is_braking = true
 			elif new_fwd < max_spd_ms:
 				var taper_exp := 1.25 if _is_economy_car else 2.6
-				var top_taper := clampf(1.0 - pow(maxf(0.0, new_fwd) / max_spd_ms, taper_exp), 0.08, 1.0)
+				var taper_floor := 0.20 if _is_performance_car else 0.08
+				var top_taper := clampf(1.0 - pow(maxf(0.0, new_fwd) / max_spd_ms, taper_exp), taper_floor, 1.0)
 				new_fwd += accel_rate_base * dmg_power_mult * raw_accel * torque_curve * top_taper * dt
 				if _is_economy_car and car_fwd.y > 0.03:
 					# Economy 60 PS motor genuinely feels uphill slopes!
@@ -786,6 +804,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_gearbox_and_rpm(dt: float) -> void:
+	if engine_blown:
+		rpm = lerpf(rpm, 0.0, 1.0 - exp(-6.0 * dt))
+		return
 	if forward_speed < -1.5 and brake_input > 0.1:
 		current_gear = -1
 		var target_rpm := clampf(1400.0 + absf(forward_speed) * 180.0, 1100.0, 7200.0)
@@ -793,6 +814,7 @@ func _update_gearbox_and_rpm(dt: float) -> void:
 		return
 
 	var abs_kmh := maxf(0.0, forward_speed * 3.6)
+	var last_gear := _gear_max_speeds.size()
 	var target_gear := 1
 	for g in range(_gear_max_speeds.size()):
 		if abs_kmh > _gear_max_speeds[g] * 0.92 and g < _gear_max_speeds.size() - 1:
@@ -804,13 +826,46 @@ func _update_gearbox_and_rpm(dt: float) -> void:
 
 	var gear_min := 0.0 if current_gear == 1 else _gear_max_speeds[current_gear - 2] * 0.72
 	var gear_max := _gear_max_speeds[mini(current_gear - 1, _gear_max_speeds.size() - 1)]
-	var ratio := clampf((abs_kmh - gear_min) / maxf(10.0, gear_max - gear_min), 0.0, 1.0)
+	var ratio := maxf(0.0, (abs_kmh - gear_min) / maxf(10.0, gear_max - gear_min))
+	# Im sechsten Gang des Ferrari gibt es KEINE Drehzahlbegrenzung.
+	if not (_is_performance_car and current_gear == last_gear):
+		ratio = minf(ratio, 1.0)
 	var base_rpm := lerpf(1600.0 if current_gear > 1 else 1050.0, 8450.0, ratio)
-	if throttle_input > 0.1 and abs_kmh < 10.0:
+	if _is_performance_car and current_gear == last_gear:
+		# Kurz übersetzter sechster Gang: 300 km/h = 9.000 U/min,
+		# 400 km/h = 9.950 U/min, ab ca. 405 km/h -> ueber 10.000 = Motorschaden.
+		var over := maxf(0.0, abs_kmh - gear_min)
+		if over <= 84.0:
+			base_rpm = 1600.0 + over * (7400.0 / 84.0)
+		else:
+			base_rpm = 9000.0 + (over - 84.0) * 9.5
+	elif throttle_input > 0.1 and abs_kmh < 10.0:
 		base_rpm = maxf(base_rpm, 3600.0)
-	if nitro_active:
+	if nitro_active and not _is_performance_car:
 		base_rpm = minf(8800.0, base_rpm + 650.0)
 	rpm = lerpf(rpm, base_rpm, 1.0 - exp(-11.0 * dt))
+	if _is_performance_car and current_gear == last_gear and rpm >= ENGINE_BLOW_RPM:
+		_blow_engine()
+
+
+func _blow_engine() -> void:
+	if engine_blown:
+		return
+	engine_blown = true
+	_blown_cars[str(GameState.selected_car_id)] = true
+	controls_enabled = false
+	nitro_active = false
+	linear_velocity *= 0.22
+	angular_velocity = Vector3.ZERO
+	engine_blown_event.emit()
+
+
+func repair_engine() -> void:
+	_blown_cars.erase(str(GameState.selected_car_id))
+	engine_blown = false
+	rpm = 1100.0
+	controls_enabled = true
+	repair_vehicle()
 
 
 func _update_drift_scoring(dt: float) -> void:

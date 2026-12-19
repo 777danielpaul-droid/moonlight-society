@@ -98,7 +98,7 @@ const CAR_CATALOG: Dictionary = {
 		"subtitle": "Liberty Walk Widebody V8 Twin-Turbo",
 		"price": 0,
 		"base_power": 1.0,
-		"base_top_speed": 340.0,
+		"base_top_speed": 320.0,
 		"base_grip": 1.0,
 		"base_drift": 1.0,
 		"default_paint": "dark_purple_metallic",
@@ -402,6 +402,7 @@ func save_game() -> void:
 		"selected_car_id": selected_car_id,
 		"unlocked_cars": unlocked_cars,
 		"car_configs": car_configs,
+		"blown_cars": CarController._blown_cars,
 		"race_records": race_records,
 		"settings": settings,
 	}
@@ -435,6 +436,8 @@ func load_game() -> void:
 	current_weekday = posmod(int(data.get("current_weekday", 4)), 7)
 	if data.has("npc_memory") and typeof(data["npc_memory"]) == TYPE_DICTIONARY:
 		npc_memory = data["npc_memory"]
+	if data.has("blown_cars") and typeof(data["blown_cars"]) == TYPE_DICTIONARY:
+		CarController._blown_cars = data["blown_cars"]
 	if peugeot_unlocked and not unlocked_cars.has("peugeot_106_rallye"):
 		unlocked_cars.append("peugeot_106_rallye")
 	if bool(data.get("story_v1", false)) and data.has("selected_car_id") and CAR_CATALOG.has(data["selected_car_id"]):

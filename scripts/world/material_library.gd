@@ -308,10 +308,14 @@ static func get_euro_window_material(variant: int) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
 	mat.albedo_color = Color(0.85, 0.85, 0.88)
-	mat.metallic = 0.32
-	mat.roughness = 0.10
+	# Glas-Optik fuer ALLE Euro-Fenster: niedrige Rauheit + Clearcoat liefern
+	# echte SSR-Spiegelungen, ohne zusaetzliche Meshes oder Draw-Calls.
+	mat.metallic = 0.0 # Dielektrikum wie echtes Glas
+	mat.metallic_specular = 0.90 # schmale Fresnel-Reflektion
+	mat.roughness = 0.045
 	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.94
+	mat.clearcoat = 1.0
+	mat.clearcoat_roughness = 0.035
 	if vi < 3:
 		mat.emission_enabled = true
 		mat.emission_texture = tex

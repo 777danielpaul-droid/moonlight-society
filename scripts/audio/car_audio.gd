@@ -175,7 +175,8 @@ var _crash_medium_stream: AudioStreamWAV
 var _crash_heavy_stream: AudioStreamWAV
 var _crash_cooldown: float = 0.0
 var _repair_stream: AudioStreamWAV
-var _thunder_stream: AudioStreamWAV
+var _thunder_stream: AudioStream       # Haupt-Blitz
+var _thunder_small_stream: AudioStream # kleiner Blitz
 var _thunder_player: AudioStreamPlayer
 
 # Live DSP Bus effects
@@ -223,7 +224,13 @@ func _ready() -> void:
 	_crash_medium_stream = _gen_crash_tier_wav(1)
 	_crash_heavy_stream = _gen_crash_tier_wav(2)
 	_repair_stream = _gen_repair_wrench_wav()
-	_thunder_stream = _gen_thunder_wav()
+	# Echter Donner der Haupt-Blitze (MP3), Fallback auf das prozedurale WAV.
+	_thunder_stream = load("res://assets/audio/weather/thunder_main.mp3") as AudioStream
+	_thunder_small_stream = load("res://assets/audio/weather/thunder_small.mp3") as AudioStream
+	if _thunder_stream == null:
+		_thunder_stream = _gen_thunder_wav()
+	if _thunder_small_stream == null:
+		_thunder_small_stream = _thunder_stream
 	_thunder_player = AudioStreamPlayer.new()
 	_thunder_player.stream = _thunder_stream
 	add_child(_thunder_player)
@@ -1056,8 +1063,13 @@ func play_thunder(intensity: float = 0.85) -> void:
 	var sfx_vol := float(GameState.settings.get("sfx_volume", 0.85)) * master_vol
 	if sfx_vol <= 0.01:
 		return
-	_thunder_player.pitch_scale = randf_range(0.84, 1.12)
-	_thunder_player.volume_db = linear_to_db(maxf(0.0001, clampf(intensity, 0.35, 1.0) * 0.55 * sfx_vol))
+	# Kleine Blitze (< 0.85) bekommen den leiseren, nahen Donner.
+	var small := intensity < 0.85
+	_thunder_player.stream = _thunder_small_stream if small else _thunder_stream
+	# Bei echten Aufnahmen nur minimale Tonhoehen-Variation (kein "Chipmunk"-Effekt).
+	_thunder_player.pitch_scale = randf_range(0.96, 1.05) if small else randf_range(0.94, 1.06)
+	var vol_factor := 0.52 if small else 0.65
+	_thunder_player.volume_db = linear_to_db(maxf(0.0001, clampf(intensity, 0.35, 1.0) * vol_factor * sfx_vol))
 	_thunder_player.play()
 
 

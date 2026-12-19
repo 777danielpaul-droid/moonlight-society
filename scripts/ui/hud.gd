@@ -311,7 +311,7 @@ func _build_bottom_right_cluster() -> void:
 
 	_rpm_bar = UITheme.make_progress_bar(UITheme.COL_VIOLET, 10.0)
 	_rpm_bar.min_value = 900.0
-	_rpm_bar.max_value = 8800.0
+	_rpm_bar.max_value = 11000.0
 	vbox.add_child(_rpm_bar)
 
 	# Nitro Boost gauge + Handbrake indicator
@@ -458,7 +458,7 @@ func _process(delta: float) -> void:
 		# Dynamic redline color on RPM bar
 		var rpm_fg := _rpm_bar.get_theme_stylebox("fill") as StyleBoxFlat
 		if rpm_fg:
-			rpm_fg.bg_color = UITheme.COL_PINK if player_car.rpm > 7200.0 else (UITheme.COL_VIOLET if player_car.rpm > 5000.0 else UITheme.COL_CYAN)
+			rpm_fg.bg_color = Color(1.0, 0.12, 0.08) if player_car.rpm > 10000.0 else (UITheme.COL_PINK if player_car.rpm > 8800.0 else (UITheme.COL_VIOLET if player_car.rpm > 5000.0 else UITheme.COL_CYAN))
 
 		# Live Vehicle Health / Damage & Headlight Indicator
 		if _health_bar and _health_label:

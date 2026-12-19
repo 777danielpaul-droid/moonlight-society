@@ -187,6 +187,20 @@ static func get_all_citizens() -> Array[Dictionary]:
 			"schedule": {"morning": "marktplatz", "midday": "cafe_lindenhof", "afternoon": "meisterwerkstatt", "evening": "cafe_lindenhof", "night": "cafe_lindenhof"},
 			"weekend_evening": "marktplatz",
 		},
+		{
+			"id": "ivy_local",
+			"name": "Ivy",
+			"role": "Spaziergaengerin",
+			"role_id": "walker",
+			"trait": "chillig",
+			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
+			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
+			"model_path": "res://assets/models/npc/ivy.glb",
+			"wander_radius": 7.5,
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "lindenallee", "midday": "marktplatz", "afternoon": "lindenallee", "evening": "marktplatz", "night": "lindenallee"},
+			"weekend_evening": "marktplatz",
+		},
 	]
 
 
@@ -269,5 +283,7 @@ static func _activity_for(role_id: String, slot: String, indoors: bool, raining:
 			return "auf dem Weg ins Buero" if slot == "morning" else ("entspannt nach Feierabend" if (slot == "evening" or slot == "night") else "im Geschaeftstermin")
 		"tourist":
 			return "fotografiert die Skyline & Altstadt"
+		"walker":
+			return "schlendert gemuetlich durch die Stadt" if not indoors else "ruht sich kurz im Cafe aus"
 		_:
 			return "geniesst die Atmosphaere"

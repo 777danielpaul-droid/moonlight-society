@@ -14,6 +14,7 @@ enum AppMode {
 
 var mode: int = AppMode.START_MENU
 var _resume_mode: int = AppMode.DRIVING
+var _mounting_vehicle: bool = false
 
 var env_controller: EnvironmentController
 var city_builder: CityBuilder
@@ -31,6 +32,7 @@ var dialogue_ui: DialogueUI
 var sleep_ui: SleepUI
 var npc_interaction_ui: NPCInteractionUI
 var world_director: WorldDirector
+var burglary_house: BurglaryHouse
 var hud: DrivingHUD
 var garage_ui: GarageUI
 var menu_manager: MenuManager
@@ -62,6 +64,12 @@ func _build_world_and_systems() -> void:
 	add_child(city_builder)
 	city_builder.build_city()
 
+	# PROTOTYP: begehbares Haus mit echtem Glas, Bruechen und Beute.
+	burglary_house = BurglaryHouse.new()
+	burglary_house.name = "BurglaryHousePrototype"
+	add_child(burglary_house)
+	burglary_house.build(Vector3(48.0, 0.0, 96.0), -0.18)
+
 	player_car = CarController.new()
 	player_car.name = "PlayerCar"
 	add_child(player_car)
@@ -77,6 +85,8 @@ func _build_world_and_systems() -> void:
 	player_character.name = "PlayerCharacter"
 	player_character.camera_ref = chase_camera
 	add_child(player_character)
+	# Roller-Fahrer immer passend zum gewaehlten Fahrzeug halten (z.B. nach Garage/Laden).
+	GameState.car_config_changed.connect(func() -> void: call_deferred("_sync_scooter_rider"))
 
 	rain_system = RainSystem.new()
 	rain_system.name = "RainSystem"
@@ -186,6 +196,7 @@ func _connect_signals() -> void:
 	player_car.nitro_refilled.connect(func():
 		car_audio.play_ui_tone(840.0, 0.18)
 	)
+	player_car.engine_blown_event.connect(_on_engine_blown)
 	player_car.damage_taken.connect(func(amount: float, new_health: float, _zone: String):
 		car_audio.play_crash_impact(clampf(amount / 18.0, 0.35, 1.0))
 		chase_camera.add_impact_shake(clampf(amount / 16.0, 0.25, 1.0))
@@ -376,6 +387,31 @@ func _enter_driving() -> void:
 	_sync_parked_vehicles_visibility()
 	if get_viewport():
 		get_viewport().gui_release_focus()
+	_sync_scooter_rider()
+
+
+## Beim Einsteigen auf den E-Scooter sieht man, wie die Figur zum Roller geht und
+## aufs Trittbrett steigt. Bei allen anderen Fahrzeugen: direkt einsteigen.
+func _enter_driving_animated() -> void:
+	if GameState.selected_car_id == "e_scooter" and player_character and not _mounting_vehicle:
+		_mounting_vehicle = true
+		player_car.controls_enabled = false
+		await player_character.play_mount_scooter(player_car)
+		_mounting_vehicle = false
+	_enter_driving()
+
+
+## Haelt den sichtbaren Roller-Fahrer passend zum gewaehlten Fahrzeug.
+func _sync_scooter_rider() -> void:
+	if not player_character or not player_car:
+		return
+	if mode == AppMode.ON_FOOT or _mounting_vehicle:
+		return
+	var on_scooter: bool = GameState.selected_car_id == "e_scooter"
+	if on_scooter and not player_character.is_riding():
+		player_character.attach_as_rider_instant(player_car)
+	elif not on_scooter and player_character.is_riding():
+		player_character.end_riding()
 
 
 func _restore_saved_parked_vehicles() -> void:
@@ -555,6 +591,11 @@ func _enter_on_foot() -> void:
 
 
 func _try_reenter_car() -> void:
+	if _mounting_vehicle:
+		return
+	if player_car.engine_blown:
+		hud.show_toast("MOTORSCHADEN! Wagen steht in der Werkstatt — Reparatur $100.000.", 3.5, UITheme.COL_PINK)
+		return
 	var char_pos := player_character.global_position
 	var dist_active := char_pos.distance_to(player_car.global_position)
 
@@ -585,7 +626,7 @@ func _try_reenter_car() -> void:
 			GameState.save_game()
 			player_car.reset_to_pose(Vector3(p_pos.x, p_pos.y + 0.35, p_pos.z), peugeot_yaw)
 			car_audio.play_ui_tone(760.0, 0.14)
-			_enter_driving()
+			_enter_driving_animated()
 			hud.show_toast("PEUGEOT 106 GESTARTET — Dein E-Scooter bleibt geparkt stehen!", 3.0, UITheme.COL_GREEN)
 			return
 		else:
@@ -611,17 +652,47 @@ func _try_reenter_car() -> void:
 		GameState.save_game()
 		player_car.reset_to_pose(Vector3(target_pos.x, target_pos.y + 0.35, target_pos.z), target_yaw)
 		car_audio.play_ui_tone(720.0, 0.12)
-		_enter_driving()
+		_enter_driving_animated()
 		var tname := str(GameState.CAR_CATALOG.get(target_id, {}).get("name", target_id)).to_upper()
 		hud.show_toast("UMGESTIEGEN AUF %s — Altes Fahrzeug bleibt stehen!" % tname, 2.8, UITheme.COL_GREEN)
 		return
 
 	if dist_active <= 5.4:
 		car_audio.play_ui_tone(680.0, 0.10)
-		_enter_driving()
+		_enter_driving_animated()
 		hud.show_toast("EINGESTIEGEN — Bereit zur Fahrt!", 1.8, UITheme.COL_GREEN)
 	else:
 		hud.show_toast("Zu weit vom Fahrzeug entfernt (%.0fm) — gehe naeher heran!" % dist_active, 2.0, UITheme.COL_PINK)
+
+
+func _on_engine_blown() -> void:
+	race_manager.cancel_race()
+	police_manager.set_suspended(true)
+	# Der Wagen bleibt in der naechsten Werkstatt stehen.
+	var ws := city_builder.get_nearest_workshop(player_car.global_position)
+	var ws_pos := Vector3(23.0, 0.0, 108.0)
+	if not ws.is_empty():
+		ws_pos = ws["pos"] as Vector3
+	player_car.reset_to_pose(ws_pos + Vector3(3.5, 0.72, 3.5), 0.35)
+	player_car.controls_enabled = false
+
+	# Spieler geht zu Fuss nach Hause.
+	mode = AppMode.ON_FOOT
+	player_character.set_active(true)
+	var home_pos := Vector3(-9.5, 0.72, 108.0)
+	var home_yaw := 0.0
+	if city_builder.player_home:
+		home_pos = city_builder.player_home.get_wake_world_pos()
+		home_yaw = city_builder.player_home.get_door_outward_yaw()
+	player_character.global_position = home_pos
+	player_character.velocity = Vector3.ZERO
+	rain_system.follow_target = player_character
+	chase_camera.set_on_foot_mode(true, player_character, home_yaw)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hud.set_inspect_banner(false)
+	hud.set_on_foot_mode(true)
+	car_audio.play_crash_impact(1.0)
+	hud.show_toast("MOTOR UEBERDREHT (>10.000 U/min)! ZU FUSS NACH HAUSE — DER WAGEN STEHT IN DER WERKSTATT (REPARATUR $100.000).", 7.0, UITheme.COL_PINK)
 
 
 func _try_repair_at_workshop() -> bool:
@@ -632,6 +703,18 @@ func _try_repair_at_workshop() -> bool:
 		var char_dist := player_character.global_position.distance_to(ws["pos"] as Vector3)
 		if char_dist > 13.0:
 			return false
+	if player_car.engine_blown:
+		if GameState.money < 100000:
+			hud.show_toast("MOTOR-REPARATUR KOSTET $100.000 — du hast nicht genuegend Geld!", 3.5, UITheme.COL_PINK)
+			return true
+		GameState.add_reward(-100000, 0)
+		player_car.repair_engine()
+		var rws := city_builder.get_nearest_workshop(player_car.global_position)
+		if not rws.is_empty():
+			player_car.reset_to_pose((rws["pos"] as Vector3) + Vector3(3.5, 0.72, 3.5), 0.35)
+		car_audio.play_repair_sound()
+		hud.show_toast("MOTOR ERSETZT (-$100.000) — DEIN WAGEN IST WIEDER FAHRBEREIT!", 4.5, UITheme.COL_GREEN)
+		return true
 	if player_car.car_health >= 99.5:
 		hud.show_toast("Fahrzeug ist bereits in perfektem Zustand (100%)!", 2.0, UITheme.COL_CYAN)
 		return true
@@ -792,6 +875,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			var near_citizen := world_director.get_nearest_interactable_npc(player_character.global_position, 4.6) if world_director else {}
 			if city_builder.player_home and city_builder.player_home.is_player_inside(player_character.global_position):
 				_open_home_sleep_menu()
+			elif burglary_house and not burglary_house.get_action(player_character.global_position).is_empty():
+				var bact: Dictionary = burglary_house.get_action(player_character.global_position)
+				var bres: Dictionary = burglary_house.do_action(bact)
+				if bool(bres.get("smash", false)) and car_audio:
+					car_audio.play_crash_impact(0.55)
+				hud.show_toast(str(bres.get("text", "")), 2.6, bres.get("color", UITheme.COL_GREEN))
 			elif city_builder.asian_restaurant and player_character.global_position.distance_to(city_builder.asian_restaurant.get_owner_world_pos()) <= 4.0:
 				player_character.controls_enabled = false
 				player_character.velocity = Vector3.ZERO
@@ -889,7 +978,8 @@ func _process(delta: float) -> void:
 		if rain_system:
 			var inside_rest := city_builder.asian_restaurant != null and player_character.global_position.distance_to(city_builder.asian_restaurant.global_position) < 5.5
 			var inside_venue := city_builder.walkable_venues != null and city_builder.walkable_venues.is_player_inside_any(player_character.global_position)
-			rain_system.is_indoors = inside_home or inside_rest or inside_venue
+			var inside_burglary: bool = burglary_house != null and burglary_house.is_inside(player_character.global_position)
+			rain_system.is_indoors = inside_home or inside_rest or inside_venue or inside_burglary
 		if inside_home and not _was_inside_home:
 			_was_inside_home = true
 			_open_home_sleep_menu()
@@ -897,6 +987,12 @@ func _process(delta: float) -> void:
 			return
 		elif not inside_home:
 			_was_inside_home = false
+
+		if burglary_house:
+			var bact: Dictionary = burglary_house.get_action(player_character.global_position)
+			if not bact.is_empty():
+				hud.set_action_prompt(str(bact["text"]), bact.get("color", UITheme.COL_GREEN))
+				return
 
 		var dist_to_car := player_character.global_position.distance_to(player_car.global_position)
 		car_audio.on_foot_distance_attenuation = clampf(1.0 - (dist_to_car / 26.0), 0.18, 1.0)
@@ -907,6 +1003,9 @@ func _process(delta: float) -> void:
 		var ws := city_builder.get_nearest_workshop(player_car.global_position)
 		var car_in_ws := (not ws.is_empty()) and float(ws["dist"]) <= float(ws["radius"])
 		var char_in_ws := car_in_ws and player_character.global_position.distance_to(ws["pos"] as Vector3) <= 13.0
+		if player_car.engine_blown and char_in_ws:
+			hud.set_action_prompt("[E] MOTOR REPARIEREN ($100.000)", UITheme.COL_PINK)
+			return
 		if inside_home:
 			hud.set_action_prompt("[E] SCHLAFEN & ZEIT VORSPULEN (DEIN ZUHAUSE)", Color(1.0, 0.86, 0.48))
 		elif near_owner:

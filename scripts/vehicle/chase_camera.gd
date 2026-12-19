@@ -428,7 +428,7 @@ func _update_on_foot_camera(delta: float) -> void:
 			var hspd := Vector2(cb.velocity.x, cb.velocity.z).length()
 			if hspd > 0.35 and cb.is_on_floor():
 				bob = sin(_cinematic_time * (11.5 if hspd > 6.0 else 7.5)) * 0.035
-		var eye_pos := on_foot_target.global_position + Vector3(0.0, 1.62 + bob, 0.0)
+		var eye_pos := on_foot_target.global_position + Vector3(0.0, 1.77 + bob, 0.0)
 		global_position = eye_pos
 		global_rotation = Vector3(-_foot_pitch, _foot_yaw, 0.0)
 		_current_pos = eye_pos
@@ -436,7 +436,7 @@ func _update_on_foot_camera(delta: float) -> void:
 		fov = lerpf(fov, 72.0, 1.0 - exp(-10.0 * delta))
 		return
 
-	var focus := on_foot_target.global_position + Vector3(0.0, 1.48, 0.0)
+	var focus := on_foot_target.global_position + Vector3(0.0, 1.62, 0.0)
 	var horiz := cos(_foot_pitch) * _foot_dist
 	var vert := sin(_foot_pitch) * _foot_dist
 	var desired := focus + Vector3(sin(_foot_yaw) * horiz, vert, cos(_foot_yaw) * horiz)

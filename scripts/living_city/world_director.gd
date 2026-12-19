@@ -498,6 +498,8 @@ func _role_everyday_line(role_id: String, place_lbl: String, trust: int, riv: in
 			return "Diese Mischung aus der romantischen Altstadt und der riesigen modernen Glasturm-Suedstadt ueber die Landstrasse ist einfach magisch!"
 		"business":
 			return "Nach einem langen Tag in den Buerotuermen der Suedstadt gibt es nichts Besseres als einen Drink in der Skyline Bar."
+		"walker":
+			return "Ich schlendere abends gern durch %s. Kein Ziel, einfach frische Luft und Neonlicht — genau mein Tempo." % place_lbl
 		_:
 			return "Ich geniesse gerade die Zeit bei %s. Hier passiert jeden Tag etwas Neues in der Stadt!" % place_lbl
 
