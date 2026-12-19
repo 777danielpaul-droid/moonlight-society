@@ -368,6 +368,9 @@ func reset_progress() -> void:
 	current_day = 1
 	current_weekday = 4
 	npc_memory = {}
+	var society_node := get_node_or_null("/root/Society")
+	if society_node and society_node.has_method("reset_all"):
+		society_node.call("reset_all")
 	race_records = {}
 	car_configs = {}
 	_init_default_car_configs()

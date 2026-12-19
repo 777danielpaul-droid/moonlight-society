@@ -26,6 +26,10 @@ var _schedule_timer: float = 0.0
 var _event_spawn_timer: float = 14.0
 var _recent_events: Array[String] = []
 
+## Society-Simulation (Autoload "Society"): bestimmt, was die NPCs gerade vorhaben.
+## Fehlt sie, gilt wie bisher der klassische Tagesplan aus der NPCDatabase.
+var society: SocietySim
+
 # Currently active world encounter waiting for player interaction
 var active_encounter: Dictionary = {} # {type, title, npc_id, pos, accent, props_node, ttl}
 var _encounter_props: Node3D
@@ -38,6 +42,13 @@ var _mission_beacon: Node3D
 func build_living_city() -> void:
 	_citizens.clear()
 	var defs := NPCDatabase.get_all_citizens()
+	society = get_node_or_null("/root/Society") as SocietySim
+	if society:
+		society.register_citizens(defs)
+		if get_node_or_null("SimDebugOverlay") == null:
+			var overlay := SimDebugOverlay.new()
+			overlay.name = "SimDebugOverlay"
+			add_child(overlay)
 	for idx in range(defs.size()):
 		var def: Dictionary = defs[idx]
 		var sched := _compute_schedule(def, idx)
@@ -68,7 +79,24 @@ func _compute_schedule(def: Dictionary, idx: int) -> Dictionary:
 	var h := env_controller.time_of_day if env_controller else 18.5
 	var w := env_controller.current_weather if env_controller else "partly_cloudy"
 	var venues: WalkableVenues = city_builder.walkable_venues if city_builder else null
-	return NPCDatabase.resolve_schedule(def, h, GameState.current_weekday, w, venues, idx)
+	# Freundesgruppen (z. B. die Kinder) teilen sich denselben Stellplatz und gehen so gemeinsam.
+	var slot := int(def.get("group_slot", idx))
+	# Society-Simulation: NPCs entscheiden selbst. NPCs mit group_slot (Freundesgruppen) behalten vorerst den
+	# gemeinsamen klassischen Plan, bis Gruppenverhalten in der Simulation selbst abgebildet ist (Phase 3).
+	if society and not def.has("group_slot"):
+		var intent := society.get_intent(str(def["id"]))
+		if not intent.is_empty():
+			return NPCDatabase.resolve_for_intent(intent, venues, slot)
+	return NPCDatabase.resolve_schedule(def, h, GameState.current_weekday, w, venues, slot)
+
+
+## Schaltet die Society-Simulation auf die aktuelle Spielzeit weiter (guenstig, wenn sich nichts geaendert hat).
+func _tick_society() -> void:
+	if society == null:
+		return
+	var h := env_controller.time_of_day if env_controller else 18.5
+	var w := env_controller.current_weather if env_controller else "partly_cloudy"
+	society.advance(GameState.current_day, h, GameState.current_weekday, w)
 
 
 func _get_focus_pos() -> Vector3:
@@ -82,6 +110,7 @@ func _get_focus_pos() -> Vector3:
 func _process(delta: float) -> void:
 	if _citizens.is_empty():
 		return
+	_tick_society()
 	var focus := _get_focus_pos()
 	if focus.y < -10.0: # inside underground garage
 		return
@@ -123,7 +152,7 @@ func _sync_actor_spawns(focus: Vector3) -> void:
 		var act: LivingNPCActor = entry["actor"]
 
 		if act == null or not is_instance_valid(act):
-			if dist <= SPAWN_DIST or is_host:
+			if (dist <= SPAWN_DIST and not _is_sleeping(entry)) or is_host:
 				act = LivingNPCActor.new()
 				act.name = "Citizen_" + nid
 				add_child(act)
@@ -133,9 +162,15 @@ func _sync_actor_spawns(focus: Vector3) -> void:
 					act.set_event_badge(str(active_encounter["title"]), active_encounter["accent"] as Color)
 				entry["actor"] = act
 		else:
-			if dist > DESPAWN_DIST and not is_host:
+			if (dist > DESPAWN_DIST or _is_sleeping(entry)) and not is_host:
 				act.queue_free()
 				entry["actor"] = null
+
+
+## Schlafende NPCs sind "zu Hause" und nicht in der Stadt zu sehen.
+func _is_sleeping(entry: Dictionary) -> bool:
+	var sch: Dictionary = entry["schedule"]
+	return bool(sch.get("hidden", false))
 
 
 # ==============================================================================

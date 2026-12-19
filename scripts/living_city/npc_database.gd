@@ -190,16 +190,105 @@ static func get_all_citizens() -> Array[Dictionary]:
 		{
 			"id": "ivy_local",
 			"name": "Ivy",
-			"role": "Spaziergaengerin",
+			"role": "Kleine Schwester",
 			"role_id": "walker",
 			"trait": "chillig",
 			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
 			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
-			"model_path": "res://assets/models/npc/ivy.glb",
+			"model_path": "res://assets/models/npc/ivy_vrm.glb",
+			"model_height": 1.57,
+			"wander_group": "kids",
+			"group_slot": 7,
+			"friends": ["special_kleiner_bob", "special_kleine_lilly"],
 			"wander_radius": 7.5,
 			"shelter": "cafe_lindenhof",
 			"schedule": {"morning": "lindenallee", "midday": "marktplatz", "afternoon": "lindenallee", "evening": "marktplatz", "night": "lindenallee"},
 			"weekend_evening": "marktplatz",
+		},
+		# --- SPECIAL FEMALE CHARACTERS (eigene 3D-Modelle, fuer spaetere Story-Inhalte reserviert) ---
+		# Die .glb-Dateien liegen in res://assets/models/special/
+		{
+			"id": "special_anime_swordswoman",
+			"name": "Anime Swordswoman",
+			"role": "Special Female Character",
+			"role_id": "walker",
+			"trait": "chillig",
+			"special": true,
+			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
+			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
+			"model_path": "res://assets/models/special/anime_swordswoman.glb",
+			"wander_radius": 3.0,
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "marktplatz", "midday": "marktplatz", "afternoon": "marktplatz", "evening": "marktplatz", "night": "marktplatz"},
+			"weekend_evening": "marktplatz",
+		},
+		{
+			"id": "special_lightning_swordswoman",
+			"name": "Lightning Swordswoman",
+			"role": "Special Female Character",
+			"role_id": "walker",
+			"trait": "chillig",
+			"special": true,
+			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
+			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
+			"model_path": "res://assets/models/special/lightning_swordswoman.glb",
+			"model_yaw": -1.5708,
+			"wander_radius": 3.0,
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "lindenallee", "midday": "lindenallee", "afternoon": "lindenallee", "evening": "lindenallee", "night": "lindenallee"},
+			"weekend_evening": "lindenallee",
+		},
+		{
+			"id": "special_purple_haired_shinobi",
+			"name": "Purple-Haired Shinobi",
+			"role": "Special Female Character",
+			"role_id": "walker",
+			"trait": "chillig",
+			"special": true,
+			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
+			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
+			"model_path": "res://assets/models/special/purple_haired_shinobi.glb",
+			"model_yaw": -1.5708,
+			"wander_radius": 3.0,
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "skyline_plaza", "midday": "skyline_plaza", "afternoon": "skyline_plaza", "evening": "skyline_plaza", "night": "skyline_plaza"},
+			"weekend_evening": "skyline_plaza",
+		},
+		{
+			"id": "special_kleiner_bob",
+			"name": "Kleiner Bob",
+			"role": "Kind",
+			"role_id": "walker",
+			"trait": "chillig",
+			"special": true,
+			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
+			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
+			"model_path": "res://assets/models/special/kleiner_bob.glb",
+			"model_height": 1.55,
+			"wander_group": "kids",
+			"group_slot": 7,
+			"friends": ["ivy_local", "special_kleine_lilly"],
+			"shelter": "cafe_lindenhof",
+			"schedule": {"morning": "lindenallee", "midday": "marktplatz", "afternoon": "marktplatz", "evening": "marktplatz", "night": "lindenallee"},
+			"weekend_evening": "marktplatz",
+		},
+		{
+			"id": "special_kleine_lilly",
+			"name": "Kleine Lilly",
+			"role": "Kind",
+			"role_id": "walker",
+			"trait": "freundlich",
+			"special": true,
+			"jacket": Color(0.62, 0.38, 0.72), "pants": Color(0.20, 0.18, 0.26),
+			"skin": Color(0.92, 0.76, 0.68), "hair": Color(0.16, 0.12, 0.20),
+			"model_path": "res://assets/models/special/kleine_lilly.glb",
+			"model_height": 1.50,
+			"wander_group": "kids",
+			"group_slot": 7,
+			"friends": ["special_kleiner_bob", "ivy_local"],
+			"schedule": {"morning": "lindenallee", "midday": "marktplatz", "afternoon": "marktplatz", "evening": "marktplatz", "night": "lindenallee"},
+			"weekend_evening": "marktplatz",
+			"shelter": "cafe_lindenhof",
 		},
 	]
 
@@ -239,18 +328,7 @@ static func resolve_schedule(npc_def: Dictionary, hour: float, weekday_idx: int,
 			is_indoors = bool(pinfo["indoors"])
 			activity = "wartet im Trockenen ab (Regen)"
 
-	var base_pos: Vector3 = pinfo["pos"]
-	if venues_ref and venues_ref.venues.has(place_id):
-		var vspots: Array = venues_ref.venues[place_id]["spots"]
-		if not vspots.is_empty():
-			base_pos = vspots[slot_offset % vspots.size()]
-	elif not is_indoors:
-		var ang := float(slot_offset) * 1.45
-		base_pos += Vector3(cos(ang) * 2.4, 0.0, sin(ang) * 2.4)
-	else:
-		# Seoul Lotus interior spread
-		var ang_i := float(slot_offset) * 1.8
-		base_pos += Vector3(cos(ang_i) * 1.5, 0.0, sin(ang_i) * 1.3)
+	var base_pos: Vector3 = _spot_for(place_id, pinfo, is_indoors, venues_ref, slot_offset)
 
 	return {
 		"place_id": place_id,
@@ -287,3 +365,47 @@ static func _activity_for(role_id: String, slot: String, indoors: bool, raining:
 			return "schlendert gemuetlich durch die Stadt" if not indoors else "ruht sich kurz im Cafe aus"
 		_:
 			return "geniesst die Atmosphaere"
+
+
+## Stellplatz an einem Ort (gleiche Logik wie bisher in resolve_schedule, jetzt wiederverwendbar).
+static func _spot_for(place_id: String, pinfo: Dictionary, is_indoors: bool, venues_ref: WalkableVenues, slot_offset: int) -> Vector3:
+	var base_pos: Vector3 = pinfo["pos"]
+	if venues_ref and venues_ref.venues.has(place_id):
+		var vspots: Array = venues_ref.venues[place_id]["spots"]
+		if not vspots.is_empty():
+			base_pos = vspots[slot_offset % vspots.size()]
+	elif not is_indoors:
+		var ang := float(slot_offset) * 1.45
+		base_pos += Vector3(cos(ang) * 2.4, 0.0, sin(ang) * 2.4)
+	else:
+		# Seoul Lotus interior spread
+		var ang_i := float(slot_offset) * 1.8
+		base_pos += Vector3(cos(ang_i) * 1.5, 0.0, sin(ang_i) * 1.3)
+	return base_pos
+
+
+## Ort laut klassischem Tagesplan (wird von der Society-Simulation als Routine-Vorliebe genutzt).
+static func scheduled_place_id(npc_def: Dictionary, hour: float, weekday_idx: int) -> String:
+	var slot := get_time_slot(hour)
+	var sched: Dictionary = npc_def["schedule"]
+	var place_id: String = str(sched.get(slot, "marktplatz"))
+	if weekday_idx >= 5 and (slot == "evening" or slot == "afternoon") and npc_def.has("weekend_evening"):
+		place_id = str(npc_def["weekend_evening"])
+	return place_id
+
+
+## Baut aus einer Absicht der Society-Simulation einen Schedule-Eintrag im gleichen Format wie resolve_schedule.
+static func resolve_for_intent(intent: Dictionary, venues_ref: WalkableVenues, slot_offset: int) -> Dictionary:
+	var place_id: String = str(intent.get("place_id", "marktplatz"))
+	if not PLACES.has(place_id):
+		place_id = "marktplatz"
+	var pinfo: Dictionary = PLACES[place_id]
+	var is_indoors: bool = bool(pinfo["indoors"])
+	return {
+		"place_id": place_id,
+		"place_label": str(pinfo["label"]),
+		"pos": _spot_for(place_id, pinfo, is_indoors, venues_ref, slot_offset),
+		"indoors": is_indoors,
+		"activity": str(intent.get("activity", "geniesst die Atmosphaere")),
+		"hidden": bool(intent.get("hidden", false)),
+	}
