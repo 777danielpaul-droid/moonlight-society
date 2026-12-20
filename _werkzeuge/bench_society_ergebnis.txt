@@ -1,0 +1,33 @@
+=== Society-Skalierungstest (2 Spieltage, 10-Min-Schritte, Mac headless) ===
+Alle Zeiten in Millisekunden. Frame-Budget bei 60 FPS: 16.7 ms.
+
+... messe 18 NPCs
+... messe 50 NPCs
+... messe 150 NPCs
+... messe 300 NPCs
+... messe 600 NPCs
+
+NPCs | Schritt Sim+Gerede (avg / p99) | davon Gerede avg | Ruf | Tagesplan alle 3s | Speichern | Datei KB | Laden | RAM MB
+  18 |   1.39 /   3.01 |   0.13 |   0.14 |    0.02 |     1.8 |     117 |     2.5 |    2.9
+  50 |   4.11 /   9.62 |   0.46 |   0.37 |    0.06 |     5.4 |     317 |     6.5 |    8.3
+ 150 |  11.66 /  25.66 |   1.20 |   0.97 |    0.17 |    14.3 |     939 |    16.4 |   26.6
+ 300 |  27.67 / 133.25 |   3.28 |   3.70 |    0.50 |    58.6 |    1875 |    45.4 |   54.9
+ 600 |  64.77 / 218.47 |   7.09 |   3.01 |    0.70 |    72.7 |    3742 |    72.1 |  112.2
+
+Einschaetzung (Richtwerte: Schritt < 1 ms gut, Tagesplan < 1 ms gut, Speichern < 20 ms gut):
+  18 NPCs: Simulationsschritt ok, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung gut
+  50 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung gut
+ 150 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung ok
+ 300 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern ok, Ruf-Berechnung kritisch
+ 600 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern kritisch, Ruf-Berechnung kritisch
+
+Mit Frame-Budget (WorldDirector-Einstellung), ein Spieltag bei 60 FPS, Zeit wie im Spiel:
+NPCs | Buerger/Frame | Frame-Kosten Sim (avg / p99 / max) | Ergebnis identisch zu Sofort-Berechnung
+  18 |     8 |  0.004 /  0.001 /  2.011 | JA | gut
+  50 |     8 |  0.012 /  0.511 /  2.063 | JA | gut
+ 150 |     8 |  0.038 /  0.952 /  2.241 | JA | gut
+ 300 |     8 |  0.082 /  1.248 /  7.567 | JA | ok
+ 600 |    15 |  0.150 /  1.864 /  9.502 | JA | kritisch
+Gleichheits-Check: BESTANDEN
+
+Nicht enthalten: 3D-Figuren (VRM-Rig, Animation), Verkehr, Rendering. Die Obergrenze sichtbarer NPCs misst bench_world.gd mit Fenster.

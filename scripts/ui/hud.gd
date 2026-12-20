@@ -4,6 +4,10 @@ extends CanvasLayer
 ## Displays Speed (km/h), RPM tachometer, Gear, Nitro gauge, live 2D Minimap,
 ## Wanted/Heat level, Race position/lap/timer, Drift points & combo, and notifications.
 
+enum HudLayout { FULL, MINIMAL, CLEAN }
+## [I] forward:  FULL -> MINIMAL (map + speed) -> CLEAN (nothing) -> FULL.
+## [O] backward: FULL -> CLEAN -> MINIMAL -> FULL.
+
 var player_car: CarController
 var player_character: PlayerCharacter
 var city_builder: CityBuilder
@@ -49,6 +53,16 @@ var _health_bar: ProgressBar
 var _health_label: Label
 var _headlight_label: Label
 var _inspect_panel: PanelContainer
+var _cluster_panel: PanelContainer
+
+# Layout groups — dynamic child visibility (heat/race/toast/prompt) stays intact.
+var hud_layout: int = HudLayout.FULL
+var _map_group: Control
+var _speed_group: Control
+var _hint_group: Control
+var _center_group: Control
+var _status_group: Control
+
 var _world_race_prompt_text: String = ""
 var _action_prompt_text: String = ""
 var _action_prompt_accent: Color = UITheme.COL_GREEN
@@ -64,12 +78,19 @@ func _ready() -> void:
 	root_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root_ctrl)
 
+	_map_group = _make_group()
+	_center_group = _make_group()
+	_speed_group = _make_group()
+	_hint_group = _make_group()
+	_status_group = _make_group()
+
 	_build_top_left_minimap_and_stats()
 	_build_top_center_heat_and_race()
 	_build_center_overlays()
 	_build_bottom_right_cluster()
 	_build_bottom_left_controls()
 	_build_top_right_fps()
+	_apply_hud_layout()
 
 	GameState.money_changed.connect(func(_m): _refresh_currency())
 	GameState.xp_changed.connect(func(_x, _l): _refresh_currency())
@@ -81,6 +102,35 @@ func _ready() -> void:
 func set_hud_visible(vis: bool) -> void:
 	if root_ctrl:
 		root_ctrl.visible = vis
+
+
+func _make_group() -> Control:
+	var g := Control.new()
+	g.set_anchors_preset(Control.PRESET_FULL_RECT)
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ctrl.add_child(g)
+	return g
+
+
+func cycle_hud_layout(direction: int = 1) -> void:
+	hud_layout = posmod(hud_layout + direction, 3)
+	_apply_hud_layout()
+
+
+func _apply_hud_layout() -> void:
+	# Dynamic children keep their own logic — we only switch their group.
+	var is_full := hud_layout == HudLayout.FULL
+	var is_clean := hud_layout == HudLayout.CLEAN
+	if _center_group:
+		_center_group.visible = is_full      # heat / race / drift / toast / countdown
+	if _status_group:
+		_status_group.visible = is_full      # clock / weather / FPS (top right)
+	if _hint_group:
+		_hint_group.visible = is_full        # controls hint / prompts / inspect banner
+	if _map_group:
+		_map_group.visible = not is_clean    # map + currency / REP
+	if _speed_group:
+		_speed_group.visible = not is_clean  # km/h + gear + RPM + nitro + health
 
 
 func show_toast(msg: String, duration: float = 3.2, accent: Color = UITheme.COL_CYAN) -> void:
@@ -109,9 +159,9 @@ func set_on_foot_mode(active: bool) -> void:
 	on_foot_mode = active
 	if _controls_label:
 		if active:
-			_controls_label.text = "ZU FUSS: W/A/S/D | SHIFT Sprint | Maus Umsehen | C Ego-Sicht | F Einsteigen | T Zeit | U Wetter"
+			_controls_label.text = "ZU FUSS: W/A/S/D | SHIFT Sprint | Maus Umsehen | C Ego-Sicht | F Einsteigen | T Zeit | U Wetter | I/O HUD"
 		else:
-			_controls_label.text = "W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | L Licht | F Aussteigen | C Kamera | T Zeit | U Wetter | G Garage"
+			_controls_label.text = "W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | L Licht | F Aussteigen | C Kamera | T Zeit | U Wetter | G Garage | I/O HUD"
 
 
 func set_action_prompt(text: String, accent: Color = UITheme.COL_GREEN) -> void:
@@ -153,11 +203,11 @@ func _build_top_left_minimap_and_stats() -> void:
 	var vbox := VBoxContainer.new()
 	vbox.position = Vector2(22, 20)
 	vbox.add_theme_constant_override("separation", 8)
-	root_ctrl.add_child(vbox)
+	_map_group.add_child(vbox)
 
 	var map_panel := PanelContainer.new()
 	map_panel.custom_minimum_size = Vector2(204, 204)
-	map_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_CYAN, Color(0.025, 0.03, 0.07, 0.88), 12, 2))
+	map_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_UV, Color(0.025, 0.03, 0.07, 0.88), 12, 2))
 	vbox.add_child(map_panel)
 
 	_minimap_ctrl = _MinimapCanvas.new()
@@ -165,7 +215,7 @@ func _build_top_left_minimap_and_stats() -> void:
 	map_panel.add_child(_minimap_ctrl)
 
 	var stats_panel := PanelContainer.new()
-	stats_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_VIOLET, UITheme.COL_BG_DARK, 8, 1))
+	stats_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_COBALT, UITheme.COL_BG_DARK, 9, 1))
 	vbox.add_child(stats_panel)
 
 	var hbox := HBoxContainer.new()
@@ -184,7 +234,7 @@ func _build_top_center_heat_and_race() -> void:
 	top_box.offset_right = 220
 	top_box.offset_top = 18
 	top_box.add_theme_constant_override("separation", 8)
-	root_ctrl.add_child(top_box)
+	_center_group.add_child(top_box)
 
 	# Police Wanted / Heat Banner
 	_heat_panel = PanelContainer.new()
@@ -233,14 +283,16 @@ func _build_top_center_heat_and_race() -> void:
 
 
 func _build_center_overlays() -> void:
-	_countdown_label = UITheme.make_label("3", 86, UITheme.COL_CYAN, HORIZONTAL_ALIGNMENT_CENTER)
+	_countdown_label = UITheme.make_label("3", 86, UITheme.COL_TAG, HORIZONTAL_ALIGNMENT_CENTER)
+	_countdown_label.add_theme_constant_override("outline_size", 10)
+	_countdown_label.add_theme_color_override("font_outline_color", Color(0.518, 0.239, 1.0, 0.35))
 	_countdown_label.set_anchors_preset(Control.PRESET_CENTER)
 	_countdown_label.offset_left = -160
 	_countdown_label.offset_right = 160
 	_countdown_label.offset_top = -70
 	_countdown_label.offset_bottom = 50
 	_countdown_label.visible = false
-	root_ctrl.add_child(_countdown_label)
+	_center_group.add_child(_countdown_label)
 
 	_toast_panel = PanelContainer.new()
 	_toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -248,7 +300,7 @@ func _build_center_overlays() -> void:
 	_toast_panel.offset_right = 260
 	_toast_panel.offset_top = 155
 	_toast_panel.visible = false
-	root_ctrl.add_child(_toast_panel)
+	_center_group.add_child(_toast_panel)
 	_toast_label = UITheme.make_label("", 16, UITheme.COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	_toast_panel.add_child(_toast_label)
 
@@ -260,7 +312,7 @@ func _build_center_overlays() -> void:
 	_prompt_panel.offset_bottom = -72
 	_prompt_panel.visible = false
 	_prompt_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_GREEN, UITheme.COL_BG_SOLID, 10, 2))
-	root_ctrl.add_child(_prompt_panel)
+	_hint_group.add_child(_prompt_panel)
 	_prompt_label = UITheme.make_label("", 15, UITheme.COL_GREEN, HORIZONTAL_ALIGNMENT_CENTER)
 	_prompt_panel.add_child(_prompt_label)
 
@@ -272,8 +324,9 @@ func _build_bottom_right_cluster() -> void:
 	cluster.offset_right = -24
 	cluster.offset_top = -242
 	cluster.offset_bottom = -22
-	cluster.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_CYAN, UITheme.COL_BG_DARK, 14, 2))
-	root_ctrl.add_child(cluster)
+	cluster.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_UV, UITheme.COL_BG_DARK, 16, 2))
+	_cluster_panel = cluster
+	_speed_group.add_child(cluster)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
@@ -287,7 +340,7 @@ func _build_bottom_right_cluster() -> void:
 
 	var gear_panel := PanelContainer.new()
 	gear_panel.custom_minimum_size = Vector2(56, 56)
-	gear_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_PINK, Color(0.10, 0.03, 0.16, 0.92), 8, 2))
+	gear_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_PINK, Color(0.10, 0.03, 0.16, 0.92), 9, 2))
 	top_row.add_child(gear_panel)
 	_gear_label = UITheme.make_label("1", 30, UITheme.COL_PINK, HORIZONTAL_ALIGNMENT_CENTER)
 	_gear_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -349,10 +402,10 @@ func _build_bottom_left_controls() -> void:
 	_controls_panel.offset_right = 760
 	_controls_panel.offset_top = -54
 	_controls_panel.offset_bottom = -20
-	_controls_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.35, 0.42, 0.65, 0.45), Color(0.03, 0.035, 0.07, 0.72), 8, 1))
-	root_ctrl.add_child(_controls_panel)
+	_controls_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.36, 0.61, 1.0, 0.45), Color(0.03, 0.02, 0.07, 0.72), 9, 1))
+	_hint_group.add_child(_controls_panel)
 	_controls_label = UITheme.make_label(
-		"W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | L Licht | F Aussteigen | C Kamera | T Zeit | U Wetter | G Garage",
+		"W/S Gas/Bremse | A/D Lenken | SPACE Handbremse | L Licht | F Aussteigen | C Kamera | T Zeit | U Wetter | G Garage | I/O HUD",
 		12,
 		UITheme.COL_MUTED
 	)
@@ -366,7 +419,7 @@ func _build_bottom_left_controls() -> void:
 	_inspect_panel.offset_bottom = -68
 	_inspect_panel.visible = false
 	_inspect_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.COL_GREEN, UITheme.COL_BG_SOLID, 10, 2))
-	root_ctrl.add_child(_inspect_panel)
+	_hint_group.add_child(_inspect_panel)
 	_inspect_panel.add_child(UITheme.make_label("INSPECT-MODUS: Maus ziehen = 360° Drehen  |  Mausrad = Zoom  |  [V] Beenden", 13, UITheme.COL_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
 
 
@@ -379,10 +432,10 @@ func _build_top_right_fps() -> void:
 	hb.offset_bottom = 52
 	hb.alignment = BoxContainer.ALIGNMENT_END
 	hb.add_theme_constant_override("separation", 8)
-	root_ctrl.add_child(hb)
+	_status_group.add_child(hb)
 
 	var env_p := PanelContainer.new()
-	env_p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.95, 0.72, 0.36, 0.85), Color(0.03, 0.035, 0.07, 0.76), 8, 1))
+	env_p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.44, 0.94, 1.0, 0.6), Color(0.03, 0.02, 0.07, 0.76), 9, 1))
 	hb.add_child(env_p)
 	_clock_weather_label = UITheme.make_label("18:33 · GOLDENE STUNDE · BEWOELKT  [T/U]", 12, Color(1.0, 0.86, 0.56), HORIZONTAL_ALIGNMENT_CENTER)
 	env_p.add_child(_clock_weather_label)
@@ -410,6 +463,15 @@ func _apply_settings() -> void:
 func _process(delta: float) -> void:
 	if not root_ctrl.visible:
 		return
+
+	# Slow, subtle breathing of the smoked glass on the main cluster.
+	if _cluster_panel and _cluster_panel.visible:
+		var sb := _cluster_panel.get_theme_stylebox("panel") as GlassCutStyleBox
+		if sb:
+			var pulse := 0.82 + 0.18 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.0016))
+			if absf(sb.glow_strength - pulse) > 0.005:
+				sb.glow_strength = pulse
+				_cluster_panel.queue_redraw()
 
 	if _fps_label:
 		var fps := Engine.get_frames_per_second()
@@ -589,7 +651,7 @@ class _MinimapCanvas extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		var scale_m := 0.28 # pixels per meter (~320m radius visible)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.055, 0.95))
+		UITheme.draw_circuit_frame(self, Rect2(Vector2.ZERO, size), 14.0)
 
 		if not player_car:
 			return

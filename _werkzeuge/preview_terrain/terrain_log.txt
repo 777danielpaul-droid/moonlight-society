@@ -1,0 +1,15 @@
+Sperrzonen-Objekte im Ausschnitt: 933
+Maske: 33 ms
+Pixel Fels>50%: 31596, Wald-Basis: 41219
+Kollisionsmodus (Standard): 1
+Terrain: 426 ms
+Marker: 462 Strassen-Segmente, 346 Kreis-Gebaeude
+pine_1 AABB (0.019562, 0.018154, 0.027) -> Skalierung 6.06, Oberflaechen: 2
+Baeume: 1057 in 32 MultiMesh-Zellen
+Marker+Baeume: 19 ms
+PRUEFUNG Sperrzonen: 421 Objekte im Ausschnitt, max |Hoehe| = 0.0000 m
+Hoehe min/max: 0.00 / 65.94 m, Regionen: 4
+PRUEFUNG Kollision: 2 Treffer, 5 ohne Treffer, max Abweichung zur Hoehe 0.000 m
+Frametime ueber 180 Frames (Fenster 1600x900, evtl. VSync): 16.67 ms
+Draw-Calls letzter Frame: 139, Objekte: 201, Primitive: 458312, FPS: 60
+VRAM Texturen (MB): 151.5

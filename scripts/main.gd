@@ -20,7 +20,6 @@ var env_controller: EnvironmentController
 var city_builder: CityBuilder
 var player_car: CarController
 var player_character: PlayerCharacter
-var eve_character: EveCharacter
 var chase_camera: ChaseCamera
 var rain_system: RainSystem
 var skidmark_manager: SkidmarkManager
@@ -28,6 +27,7 @@ var car_audio: CarAudio
 var race_manager: RaceManager
 var police_manager: PoliceManager
 var traffic_manager: TrafficManager
+var jade_driver: JadeDriver
 var svj_girl_npc: Node3D # Special-NPC "Teal-Haired Girl" (faehrt den SVJ), siehe living_city/svj_girl_npc.gd
 var jace_npc: Node3D # Special-NPC "Jace" (Rivale, faehrt den BMW M4 RedEyes), siehe living_city/jace_npc.gd
 var delivery_manager: DeliveryManager
@@ -83,20 +83,23 @@ func _build_world_and_systems() -> void:
 	chase_camera.target_car = player_car
 	add_child(chase_camera)
 	chase_camera.snap_to_target()
+	TerrainRing.attach_camera(city_builder, chase_camera)
 
 	player_character = PlayerCharacter.new()
 	player_character.name = "PlayerCharacter"
 	player_character.camera_ref = chase_camera
 	add_child(player_character)
 
-	# Eve (silberhaarige Exorzistin) – steht zunaechst neben dem Auto und
-	# uebernimmt den Fahrersitz, sobald der Lamborghini Aventador SVJ gewaehlt wird.
-	eve_character = EveCharacter.new()
-	eve_character.name = "Eve"
-	eve_character.camera_ref = chase_camera
-	eve_character.car_ref = player_car
-	add_child(eve_character)
-	eve_character.spawn_beside_car(player_car)
+	# Jade (Fahrerin des Lamborghini Aventador SVJ): sitzt im Auto, sobald der SVJ gewaehlt ist.
+	jade_driver = JadeDriver.new()
+	jade_driver.name = "Jade"
+	jade_driver.camera_ref = chase_camera
+	jade_driver.car_ref = player_car
+	add_child(jade_driver)
+	jade_driver.spawn_beside_car(player_car)
+	jade_driver.visible = false
+	call_deferred("_sync_vehicle_characters")
+
 
 	# Fahrer-/Rider-Modelle immer passend zum gewaehlten Fahrzeug halten.
 	GameState.car_config_changed.connect(func() -> void: call_deferred("_sync_vehicle_characters"))
@@ -400,8 +403,7 @@ func _enter_start_menu() -> void:
 
 	player_car.controls_enabled = false
 	player_car.reset_to_pose(city_builder.player_default_spawn, 0.26)
-	if eve_character and eve_character.is_driving():
-		eve_character.dismount_to_car_side(player_car)
+	_sync_vehicle_characters()
 	chase_camera.set_orbit_mode(true, 5.8, 1.55, 0.24)
 
 
@@ -439,16 +441,16 @@ func _enter_driving_animated() -> void:
 		player_car.controls_enabled = false
 		await player_character.play_mount_scooter(player_car)
 		_mounting_vehicle = false
-	elif GameState.selected_car_id == "lamborghini_aventador" and eve_character and not eve_character.is_driving():
+	elif GameState.selected_car_id == "lamborghini_aventador" and jade_driver and jade_driver.visible and not jade_driver.is_driving():
 		_mounting_vehicle = true
 		player_car.controls_enabled = false
-		await eve_character.play_mount(player_car)
+		await jade_driver.play_mount(player_car)
 		_mounting_vehicle = false
 	_enter_driving()
 
 
 ## Haelt die sichtbaren Fahrer passend zum gewaehlten Fahrzeug:
-## Wise auf dem E-Scooter, Eve auf dem Fahrersitz des Aventador SVJ.
+## Wise auf dem E-Scooter, Jade auf dem Fahrersitz des Aventador SVJ.
 func _sync_vehicle_characters() -> void:
 	if not player_car:
 		return
@@ -459,14 +461,18 @@ func _sync_vehicle_characters() -> void:
 		elif not on_scooter and player_character.is_riding():
 			player_character.end_riding()
 
-	if eve_character:
+	if jade_driver:
 		var svj_active: bool = GameState.selected_car_id == "lamborghini_aventador"
-		if svj_active and mode == AppMode.DRIVING and not _mounting_vehicle:
-			if not eve_character.is_driving() and not eve_character.is_mounting():
-				eve_character.enter_car_instant(player_car)
-		elif (not svj_active or mode == AppMode.ON_FOOT or mode == AppMode.START_MENU or mode == AppMode.GARAGE):
-			if eve_character.is_driving() or eve_character.is_mounting():
-				eve_character.dismount_to_car_side(player_car)
+		jade_driver.visible = svj_active
+		if svj_active:
+			if mode == AppMode.ON_FOOT:
+				# Aussteigen: Jade steht neben dem Auto (kein Herumlaufen).
+				if jade_driver.is_driving() or jade_driver.is_mounting():
+					jade_driver.dismount_to_car_side(player_car)
+			elif not _mounting_vehicle and not jade_driver.is_driving() and not jade_driver.is_mounting():
+				jade_driver.enter_car_instant(player_car)
+		elif jade_driver.is_driving() or jade_driver.is_mounting():
+			jade_driver.dismount_to_car_side(player_car)
 
 
 func _restore_saved_parked_vehicles() -> void:
@@ -635,8 +641,8 @@ func _enter_on_foot() -> void:
 	player_car.controls_enabled = false
 	player_car.linear_velocity *= 0.12
 	player_car.angular_velocity = Vector3.ZERO
-	if eve_character and (eve_character.is_driving() or eve_character.is_mounting()):
-		eve_character.dismount_to_car_side(player_car)
+	if jade_driver and (jade_driver.is_driving() or jade_driver.is_mounting()):
+		jade_driver.dismount_to_car_side(player_car)
 	player_character.spawn_beside_car(player_car)
 	rain_system.follow_target = player_character
 	chase_camera.set_on_foot_mode(true, player_character, player_car.global_rotation.y)
@@ -964,11 +970,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			var wlbl := env_controller.cycle_weather()
 			car_audio.play_ui_tone(640.0, 0.08)
 			hud.show_toast("WETTER: %s  ([U] weiter)" % wlbl, 2.2, UITheme.COL_CYAN)
+		elif event.is_action_pressed("toggle_hud"):
+			hud.cycle_hud_layout(1)
+		elif event.is_action_pressed("hud_prev"):
+			hud.cycle_hud_layout(-1)
 		return
 
 	if mode != AppMode.DRIVING:
 		return
 	if npc_interaction_ui and npc_interaction_ui.is_open:
+		return
+
+	if event.is_action_pressed("toggle_hud") or event.is_action_pressed("hud_prev"):
+		if not ((dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)) or menu_manager.is_any_menu_open()):
+			hud.cycle_hud_layout(1 if event.is_action_pressed("toggle_hud") else -1)
 		return
 
 	if event.is_action_pressed("exit_enter_car"):

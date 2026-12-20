@@ -241,6 +241,8 @@ func _setup_input_actions() -> void:
 		"exit_enter_car": [KEY_F],
 		"cycle_time": [KEY_T],
 		"cycle_weather": [KEY_U],
+		"toggle_hud": [KEY_I],
+		"hud_prev": [KEY_O],
 	}
 	for action_name in bindings.keys():
 		if not InputMap.has_action(action_name):

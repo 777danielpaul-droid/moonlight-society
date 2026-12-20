@@ -17,7 +17,7 @@ const CAR_ID := "lambo"
 const NPC_NAME := "Teal-Haired Girl"
 const NPC_ROLE := "Special Female Character"
 
-## Fahrersitz (chassis-lokal, vorn = -Z) – identisch zu EveCharacter.
+## Fahrersitz (chassis-lokal, vorn = -Z).
 const SEAT_EYE_LOCAL := Vector3(-0.37, 0.955, 0.0)
 const CAR_DOOR_LOCAL := Vector3(-0.95, 0.0, -0.05)
 ## Auge der Figur in der Drive-Pose (Modellraum, Fuesse = Ursprung, Blick +Z).

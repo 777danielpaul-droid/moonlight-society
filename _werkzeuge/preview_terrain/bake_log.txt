@@ -1,0 +1,3 @@
+Stadt gebaut: 4224 ms
+Sperrzonen: 9968 Formen, Distanzfeld: 179 ms
+Hoehen: 1118 ms

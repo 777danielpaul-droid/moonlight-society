@@ -4,10 +4,13 @@ extends Node3D
 ## into the European small town along Lindenallee.
 ## Features:
 ## - Cozy walkable interior (wooden floor, dark timber beams, paper lanterns, dining tables, counter)
-## - Restaurant Owner NPC ("Soo-Jin", real hanbok_woman.glb) standing inside ready to talk ([E])
+## - Restaurant Owner NPC ("Soo-Jin", geriggtes VRM seoul_lady.glb) standing inside ready to talk ([E])
 ## - Parked Restaurant Delivery Car (real peugeot_106_rallye.glb) right outside the entrance!
 
 var owner_npc: Node3D
+const OWNER_HEIGHT := 1.62   # Koerpergroesse Soo-Jin in Metern
+var _owner_rig := VrmRig.new()   # gemeinsame VRM-Pose-Logik (scripts/living_city/vrm_rig.gd)
+var _owner_phase: float = 0.0
 var parked_peugeot: Node3D
 var restaurant_pos: Vector3 = Vector3(-19.5, 0.0, 74.0)
 var restaurant_yaw: float = PI * 0.5 # Faces East (+X) directly onto Lindenallee!
@@ -135,7 +138,7 @@ func build_restaurant(pos: Vector3, yaw: float) -> void:
 		sb.add_child(col)
 		add_child(sb)
 
-	# 5. Spawn Restaurant Owner NPC ("Soo-Jin", real hanbok_woman.glb) standing warmly behind/beside counter!
+	# 5. Spawn Restaurant Owner NPC ("Soo-Jin", geriggtes VRM seoul_lady.glb) standing warmly behind/beside counter!
 	_spawn_owner_npc()
 
 	# 6. Spawn Parked Restaurant Delivery Car (Peugeot 106 Rallye) right outside on the front apron!
@@ -149,13 +152,18 @@ func _spawn_owner_npc() -> void:
 	owner_npc.position = Vector3(0.0, 0.16, -1.25)
 	add_child(owner_npc)
 
-	var ps := load("res://assets/models/story/hanbok_woman.glb") as PackedScene
+	# Geriggtes VRM-Modell (Skelett J_Bip_*): Pose kommt aus der gemeinsamen VrmRig-Logik.
+	var ps := load("res://assets/models/special/seoul_lady.glb") as PackedScene
 	if ps:
 		var inst := ps.instantiate() as Node3D
-		inst.scale = Vector3.ONE * 0.90
-		# Measured min.y = -0.9515 -> +0.856 puts feet 100% flush on the wooden floor!
-		inst.position = Vector3(0.0, 0.856, 0.0)
 		owner_npc.add_child(inst)
+		_owner_rig.setup(inst)
+		# Hoehe normalisieren (wie bei den NPCs): Modell auf OWNER_HEIGHT skalieren, Fuesse auf den Boden.
+		var box := _local_mesh_aabb(inst)
+		if box.size.y > 0.01:
+			var s := OWNER_HEIGHT / box.size.y
+			inst.scale = Vector3.ONE * s
+			inst.position = Vector3(0.0, -box.position.y * s, 0.0)
 
 	var tag := Label3D.new()
 	tag.text = "SOO-JIN (BESITZERIN)"
@@ -201,6 +209,36 @@ func _spawn_parked_peugeot() -> void:
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.visibility_range_end = 36.0
 	parked_peugeot.add_child(tag)
+
+
+func _process(delta: float) -> void:
+	# Soo-Jin steht locker da: Idle-Pose (Atmung, leichtes Gewichtverlagern) per VrmRig.
+	if _owner_rig.is_ready():
+		_owner_phase += delta
+		_owner_rig.update(VrmRig.POSE_IDLE, _owner_phase, delta)
+
+
+## AABB aller Meshes relativ zum Modell-Root (funktioniert auch, wenn der Baum noch nicht aktiv ist).
+func _local_mesh_aabb(root: Node3D) -> AABB:
+	var total := AABB()
+	var first := true
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var xf := mi.transform
+		var p := mi.get_parent()
+		while p != null and p != root:
+			if p is Node3D:
+				xf = (p as Node3D).transform * xf
+			p = p.get_parent()
+		var b: AABB = xf * mi.mesh.get_aabb()
+		if first:
+			total = b
+			first = false
+		else:
+			total = total.merge(b)
+	return total
 
 
 func get_owner_world_pos() -> Vector3:

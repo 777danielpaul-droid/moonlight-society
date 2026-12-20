@@ -75,8 +75,12 @@ func build_city() -> void:
 	# 4. Populate 100+ Curved-Street-Aligned Classical European Townhouses, Shops & Villas
 	_build_european_town_buildings()
 
-	# 5. Sculpted Horizon Alpine Mountains (carved strictly clear of ALL roads, bridge & buildings!)
-	_build_surrounding_alpine_hills()
+	# 5. Horizont: Landschafts-Ring (Terrain3D, gebackene Daten) ersetzt die generierten Berge.
+	#    Ohne Daten oder mit --no-terrain bleibt die alte Berglandschaft unveraendert.
+	if TerrainRing.available():
+		TerrainRing.build(self)
+	else:
+		_build_surrounding_alpine_hills()
 
 	# 6. Streetlife: Classic Wrought-Iron Lanterns, Bistro String Lights, Trees, Cafes & Props
 	_populate_street_lanterns_and_trees()

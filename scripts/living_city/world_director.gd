@@ -29,6 +29,8 @@ var _recent_events: Array[String] = []
 ## Society-Simulation (Autoload "Society"): bestimmt, was die NPCs gerade vorhaben.
 ## Fehlt sie, gilt wie bisher der klassische Tagesplan aus der NPCDatabase.
 var society: SocietySim
+## Gruppenverhalten der normalen NPCs (Maedels/Jungs: zusammen laufen, fahren, rumstehen, treffen).
+var group_life: GroupLife
 
 # Currently active world encounter waiting for player interaction
 var active_encounter: Dictionary = {} # {type, title, npc_id, pos, accent, props_node, ttl}
@@ -58,6 +60,13 @@ func build_living_city() -> void:
 			"schedule": sched,
 			"actor": null,
 		})
+	if group_life != null and is_instance_valid(group_life):
+		group_life.queue_free()
+	group_life = GroupLife.new()
+	group_life.name = "GroupLife"
+	group_life.director = self
+	add_child(group_life)
+	group_life.setup()
 
 
 func force_refresh_schedules() -> void:
@@ -65,6 +74,8 @@ func force_refresh_schedules() -> void:
 	for entry in _citizens:
 		var def: Dictionary = entry["def"]
 		var idx: int = int(entry["idx"])
+		if _group_controlled(str(def["id"])):
+			continue
 		var sched := _compute_schedule(def, idx)
 		entry["schedule"] = sched
 		var act: LivingNPCActor = entry["actor"]
@@ -96,6 +107,9 @@ func _tick_society() -> void:
 		return
 	var h := env_controller.time_of_day if env_controller else 18.5
 	var w := env_controller.current_weather if env_controller else "partly_cloudy"
+	# Frame-Budget: ein Simulationsschritt wird auf ca. 40 Frames verteilt (mind. 8 Buerger pro Frame),
+	# damit auch viele Buerger keinen Ruckler verursachen. Ergebnis ist identisch zur Sofort-Berechnung.
+	society.mind_budget = maxi(8, ceili(float(society.minds.size()) / 40.0))
 	society.advance(GameState.current_day, h, GameState.current_weekday, w)
 
 
@@ -147,6 +161,8 @@ func _sync_actor_spawns(focus: Vector3) -> void:
 		var def: Dictionary = entry["def"]
 		var nid: String = str(def["id"])
 		var is_host := (not active_encounter.is_empty()) and str(active_encounter.get("npc_id", "")) == nid
+		if _group_controlled(nid) and not is_host:
+			continue   # Spawn/Despawn macht GroupLife (alle Mitglieder gemeinsam)
 		var target_pos: Vector3 = (active_encounter["pos"] as Vector3) if is_host else (entry["schedule"]["pos"] as Vector3)
 		var dist := focus.distance_to(target_pos)
 		var act: LivingNPCActor = entry["actor"]
@@ -165,6 +181,13 @@ func _sync_actor_spawns(focus: Vector3) -> void:
 			if (dist > DESPAWN_DIST or _is_sleeping(entry)) and not is_host:
 				act.queue_free()
 				entry["actor"] = null
+
+
+## Wird dieser NPC gerade von GroupLife gefuehrt (Gruppenmitglied, nicht gerade Event-Gastgeber)?
+func _group_controlled(npc_id: String) -> bool:
+	if group_life == null or not is_instance_valid(group_life) or not group_life.owns(npc_id):
+		return false
+	return active_encounter.is_empty() or str(active_encounter.get("npc_id", "")) != npc_id
 
 
 ## Schlafende NPCs sind "zu Hause" und nicht in der Stadt zu sehen.

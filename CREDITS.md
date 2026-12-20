@@ -6,7 +6,6 @@
 - **Nissan GT-R R35 CAD Model (`assets/models/cars_realistic/nissan_gtr.glb`)** — Open-source CAD GT-R (`Enginerd14/Nissan-GTR-CAD-model-and-Character-Control`), used for GT-R R35 & Stealth Police Interceptors.
 
 ## Characters
-- **Eve (`assets/models/player/eve.glb`)** — "Silver-Haired Exorcist - Image to 3D - Snapshapy" by Tessa Okafor (Sketchfab), CC-BY-4.0. Source: https://sketchfab.com/3d-models/silver-haired-exorcist-image-to-3d-snapshapy-f2f61139e56c43d586f5d4b7a06ba925 . The GLB is a static mesh (no rig/clips); the idle/walk/drive/mount animations and the waist-up seated variant are generated in this project.
 
 ## 3D City Buildings, Cyberpunk Architecture & Street Props
 - **Quaternius CC0 3D Packs (`assets/models/city_3d/*.glb`)** — CC0 1.0 Public Domain (`quaternius.com`):
@@ -28,3 +27,7 @@
 - **Night Dance Club Lowpoly** by 00amza (https://sketchfab.com/00amza), CC-BY-4.0 - https://sketchfab.com/3d-models/night-dance-club-lowpoly-0f955306dd8545429a9d98d00992b35e (Moonlight Society Nightclub, `assets/models/special/night_dance_club_lowpoly.glb`)
 
 - **Poly Haven (CC0 1.0 Public Domain)** — `https://polyhaven.com`, 1K-Sets (Albedo, Normal GL, ARM) in `assets/textures/pbr_lib/<klasse>/{albedo,normal,orm}.jpg`: `brick_wall_001` (Rob Tuytel, Dimitrios Savva) = brick, `white_stucco_02` (Dimitrios Savva) = plaster, `clay_roof_tiles` (Amal Kumar) = roof_tile, `roof_slates_02` (Rob Tuytel) = roof_slate, `concrete_wall_007` (Dario Barresi, Rico Cilliers, Charlotte Baglioni) = concrete, `brown_planks_03` (Rob Tuytel) = wood. Vom Material-Auto-Upgrade (`scripts/world/pbr_lib.gd`) genutzt.
+
+- **Terrain3D** v1.1.0-stable by Cory Petkovsek & Roope Palmroos / TokisanGames (MIT License) — `https://github.com/TokisanGames/Terrain3D`, Addon in `addons/terrain_3d/`.
+- **Poly Haven Bodentexturen (CC0 1.0 Public Domain)** — `https://polyhaven.com`, 1K, als Albedo+Hoehe / Normal+Rauheit gepackt in `assets/textures/terrain/`: `leafy_grass` (grass), `forest_ground_04` (Rob Tuytel, Rico Cilliers; forest_floor), `rock_face` (rock), `gravel` (gravel). Genutzt vom Terrain-Prototyp `_werkzeuge/terrain_proto.gd`.
+- **Poly Haven `dirt` (CC0 1.0)** — `https://polyhaven.com/a/dirt`, 1K, gepackt als `assets/textures/terrain/dirt_track_*` (Feldwege im Terrain).

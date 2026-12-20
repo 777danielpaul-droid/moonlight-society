@@ -104,3 +104,21 @@ Offen fuer Schritt 2: Schalter im Spiel (Einhaengen in city_builder/country_road
   Fazit: ca. -6 % FPS (ca. 1.3 ms) mit richtigem Import. Die unkomprimierte Variante kostete ca. -15 % und ca. +280 MB. VRAM/Texturspeicher schwanken zwischen Laeufen um mehrere 100 MB (Welt ist nicht deterministisch), die PBR-Texturen selbst sind komprimiert nur ca. 13 MB.
 - **Beobachtung (ausserhalb dieses Plans):** Die bestehenden Texturen in `assets/textures/pbr/` sind als Lossless ohne Mipmaps importiert (`compress/mode=0`, `mipmaps/generate=false`). Das ist vermutlich ein Teil der ca. 1.3 GB Texturspeicher und kostet Bandbreite; VRAM-Kompression + Mipmaps dort ist ein eigener, lohnender Schritt (nicht veraendert).
 - **Offen:** Triplanar kostet 3 Projektionen pro Textur; falls die 6 % zu viel sind: AO-Map oder Rauheit-Map pro Klasse weglassen oder UV-Mapping statt Triplanar fuer die prozeduralen Boxen.
+
+## 7. Ergebnis Terrain-Prototyp (2026-12-19)
+
+Werkzeug: `_werkzeuge/terrain_proto.gd` (Aufruf: `TERRAIN_OUT=<ordner> godot --path . -s _werkzeuge/terrain_proto.gd --resolution 1600x900`). Das Spiel selbst ist unveraendert; Terrain3D liegt nur als Addon (`addons/terrain_3d`, nicht im Editor aktiviert) im Projekt.
+
+- Ausschnitt 512x512 m west der Altstadt (x -512..0, z -256..256), 4 Regionen, 1 m Rasterweite, Aufbau ca. 0,45 s.
+- Sperrzonen-Maske aus den echten Daten (`roads_now.json`: 933 Objekte im Ausschnitt). Pruefung: in allen 421 Objekten im Ausschnitt ist die Hoehe exakt 0,0000 m. Hoehe sonst 0..66 m, Anstieg weich zwischen 18 m und 130 m Abstand.
+- Texturen: Gras / Waldboden (Waldflecken per Noise) / Fels (nur bei Hang) / Kies (schmaler Rand an der Sperrzone), alle 1K, VRAM-komprimiert mit Mipmaps.
+- Baeume: `pine_1.glb` als MultiMesh in 64-m-Zellen (1057 Stueck, 32 Zellen), `visibility_range_end` 450 m, keine Schatten.
+- Messung (Mac M4, Metal, 1600x900): 60 FPS (VSync-gedeckelt, 16,7 ms), 139 Draw-Calls, ca. 458k Primitive.
+- Kollision: Terrain3D erzeugt Kollision nur um das `collision_target` (Kamera/Spieler/Auto). Strahltests dort stimmen mit der Terrainhoehe auf 0,000 m ueberein; weiter entfernte Punkte haben (wie vorgesehen) noch keine Kollision.
+
+Offene Punkte / Entscheidungen fuer die Integration:
+1. Terrain3D im Spiel nur AUSSERHALB der Stadt anzeigen; die flache Stadtflaeche bleibt beim vorhandenen Boden (`_build_valley_ground`, `country_road.gd::_ground`) mit eigener Kollision. Terrain3D-Kollision erst fuer den Aussenring aktivieren, dem Spieler/Auto als `collision_target` zuweisen.
+2. Die 11 vorhandenen generierten Berge (`_build_surrounding_alpine_hills`) ueberlappen mit dem neuen Gelaende. Entweder ersetzen (Terrain3D-Ring) oder die Hoehe dort auf deren Positionen abstimmen. Erst nach Freigabe aendern.
+3. `pine_1` wirkt im Vergleich zu den realistischen Bodentexturen stilisiert und hellgruen. Optional: Waldbaeume mit `RealisticTreeBuilder`/`tree_1` mischen oder Material tonen.
+4. Gras/Buesche (Terrain3D-Instancer) und Fels-Streuung sind noch nicht umgesetzt.
+5. Gesamtkarte (X -650..650, Z -700..2260) braucht ca. 50+ Regionen; Region-Groesse 256 und Rasterweite 2 m verwenden, um Speicher/Ladezeit zu begrenzen.

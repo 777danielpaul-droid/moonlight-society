@@ -74,7 +74,7 @@ func _is_reverse(a: int, b: int) -> bool:
 	return int(ea["from_plaza"]) == int(eb["to_plaza"]) and int(ea["to_plaza"]) == int(eb["from_plaza"]) and _base_name(a) == _base_name(b)
 
 
-## Kuerzester Weg (Dijkstra) von Kante from_e nach Kante to_e ohne Wenden. Leer = kein Weg.
+## Kuerzester Weg (Dijkstra) von Kante from_e nach Kante to_e; Wenden nur im Kreisverkehr. Leer = kein Weg.
 func edge_sequence(from_e: int, to_e: int) -> Array[int]:
 	var result: Array[int] = []
 	if from_e == to_e:
@@ -99,9 +99,10 @@ func edge_sequence(from_e: int, to_e: int) -> Array[int]:
 		var pl: Dictionary = plazas[int(edges[cur]["to_plaza"])]
 		for nid in (pl["out_edges"] as Array):
 			var n := int(nid)
-			if _is_reverse(cur, n):
-				continue
 			var nd := float(dist[cur]) + float(edges[n]["length"])
+			if _is_reverse(cur, n):
+				# Wenden ist am Kreisverkehr erlaubt (einmal komplett rum), kostet aber etwas.
+				nd += TAU * float(pl["ring_r"]) + 30.0
 			if not dist.has(n) or nd < float(dist[n]):
 				dist[n] = nd
 				prev[n] = cur
@@ -268,7 +269,10 @@ func place_stop(anchor: Vector3, k: int, slot: int, occupied: Array, exclude: Ar
 	var eid := int(hit["edge"])
 	var elen := float(edges[eid]["length"])
 	# Autos nebeneinander entlang der Strasse verteilen (je Gruppe/Auto ein anderer Versatz).
-	var offsets: Array[float] = [0.0, 8.0, -8.0, 16.0, -16.0, 24.0, -24.0, 32.0, -32.0, 40.0, -40.0]
+	var offsets: Array[float] = [0.0]
+	for i in range(1, 11):
+		offsets.append(7.0 * float(i))
+		offsets.append(-7.0 * float(i))
 	var order: Array[float] = []
 	var start_i := (k + slot * 3) % offsets.size()
 	for i in offsets.size():

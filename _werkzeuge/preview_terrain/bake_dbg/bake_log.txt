@@ -1,0 +1,15 @@
+Stadt gebaut: 4188 ms
+Sperrzonen: 9968 Formen, Distanzfeld: 179 ms
+Hoehen: 1092 ms
+Feldweg Seite 1: Abzweige bei 130 und 1030 m (von 1192)
+Feldweg: kein Pfad zwischen Punkt 2 und 3 (uebersprungen)
+Feldweg Seite -1: Abzweige bei 130 und 1030 m (von 1192)
+Feldweg: kein Pfad zwischen Punkt 1 und 2 (uebersprungen)
+Feldweg: 977 m lang, max. Steigung 9.8 %, min. Abstand zu Sperrzonen 0 m
+Feldweg: 1083 m lang, max. Steigung 10.0 %, min. Abstand zu Sperrzonen 0 m
+Feldwege: 2
+Feldwege: 304 ms
+Vegetation: 18007 Baeume, 6675 Felsen, 221 ms
+Terrain3D-Regionen: 28
+Control-Karte: 1916 ms, dominant Gras/Wald/Fels/Kies/Weg = [1094598, 215765, 490894, 32106, 1645]
+Gespeichert nach res://terrain_data

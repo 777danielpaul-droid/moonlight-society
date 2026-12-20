@@ -15,6 +15,10 @@ const SAVE_VERSION := 1
 const MAX_GLOBAL_LOG := 80
 const AUTOSAVE_SECONDS := 20.0
 const DEFAULT_SEED := 1337
+## Liegen mehr Schritte zurueck, wird sofort nachgerechnet statt ueber Frames verteilt (Schlafen, Zeitspruenge).
+const SLICE_MAX_BACKLOG := 3
+## So viele Buerger werden pro Frame fuer das schrittweise Speichern serialisiert (ca. 0.1 ms je Buerger).
+const SAVE_SLICE := 32
 
 var save_path: String = "user://society_sim.json"
 var autosave_enabled: bool = true
@@ -27,13 +31,38 @@ var current_weather: String = "clear"
 var rng := RandomNumberGenerator.new()
 var global_log: Array[Dictionary] = []
 
+## Beziehungsgraph (NPC <-> NPC) und Geruechte-/Ruf-System (Phase 3). Beide werden zusammen mit den Buergern
+## gespeichert, haben aber einen eigenen Zufallsgenerator: die Tagesablauf-Simulation bleibt davon unberuehrt.
+var graph := RelationshipGraph.new()
+var gossip := GossipSystem.new()
+
 var _saved_minds: Dictionary = {}
 var _dirty: bool = false
 var _save_timer: float = 0.0
 
+## Frame-Budget: 0 = jeder Schritt wird sofort komplett gerechnet (Tests, Nachsimulation).
+## > 0 = pro advance()-Aufruf werden hoechstens so viele Buerger gerechnet, der Rest folgt in den naechsten Aufrufen.
+## Ergebnis und Reihenfolge sind identisch, nur zeitlich verteilt (verhindert Ruckler bei vielen Buergern).
+var mind_budget: int = 0
+var _pend_stamp: int = -1
+var _pend_cursor: int = 0
+var _pend_ids: Array = []
+var _pend_wd: int = 0
+var _pend_weather: String = "clear"
+
+## Zustand des schrittweisen Speicherns (siehe begin_async_save).
+var _sv_active: bool = false
+var _sv_ids: Array = []
+var _sv_cursor: int = 0
+var _sv_parts: PackedStringArray = PackedStringArray()
+var _sv_head: Dictionary = {}
+var _sv_log: String = "[]"
+
 
 func _init() -> void:
 	rng.seed = DEFAULT_SEED
+	gossip.graph = graph
+	gossip.minds = minds
 
 
 func _ready() -> void:
@@ -41,12 +70,17 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not autosave_enabled or not _dirty:
+	if not autosave_enabled:
+		return
+	if _sv_active:
+		async_save_step()
+		return
+	if not _dirty or _pend_stamp >= 0:
 		return
 	_save_timer += delta
 	if _save_timer >= AUTOSAVE_SECONDS:
 		_save_timer = 0.0
-		save_state()
+		begin_async_save()
 
 
 func _exit_tree() -> void:
@@ -104,6 +138,8 @@ func get_recent_decisions(npc_id: String, count: int = 8) -> Array[Dictionary]:
 func advance(day: int, hour: float, weekday: int, weather: String) -> void:
 	if minds.is_empty():
 		return
+	if _sv_active:
+		return # Speichern laeuft gerade (wenige Frames): Zeit wird danach nachgeholt
 	current_weather = weather
 	var stamp := _snap((day - 1) * 1440 + int(floor(hour * 60.0)))
 	if last_stamp < 0:
@@ -111,6 +147,7 @@ func advance(day: int, hour: float, weekday: int, weather: String) -> void:
 	elif stamp < last_stamp:
 		# Zeit wurde zurueckgestellt (z. B. Tageszeit-Preset): neu aufsetzen, Absichten neu bewerten.
 		last_stamp = stamp - STEP_MINUTES
+		_pend_stamp = -1
 		for id in minds:
 			(minds[id] as NPCMind).next_decision_stamp = 0
 	if stamp <= last_stamp:
@@ -118,14 +155,56 @@ func advance(day: int, hour: float, weekday: int, weather: String) -> void:
 	var steps := floori(float(stamp - last_stamp) / float(STEP_MINUTES))
 	if steps > MAX_CATCHUP_STEPS:
 		last_stamp = stamp - MAX_CATCHUP_STEPS * STEP_MINUTES
+		_pend_stamp = -1
 	var day_now := floori(float(stamp) / 1440.0)
+	if steps > SLICE_MAX_BACKLOG:
+		# Grosser Zeitsprung (Schlafen, Preset): sofort und komplett nachrechnen, nicht ueber Sekunden verteilen.
+		_flush_pending()
+		_advance_instant(stamp, day_now, weekday, weather)
+	elif mind_budget > 0 or _pend_stamp >= 0:
+		_advance_sliced(stamp, day_now, weekday, weather)
+	else:
+		_advance_instant(stamp, day_now, weekday, weather)
+	_dirty = true
+
+
+func _advance_instant(stamp: int, day_now: int, weekday: int, weather: String) -> void:
 	var s := last_stamp + STEP_MINUTES
 	while s <= stamp:
 		var wd := posmod(weekday - (day_now - floori(float(s) / 1440.0)), 7)
 		_step(s, wd, weather)
 		s += STEP_MINUTES
 	last_stamp = stamp
-	_dirty = true
+
+
+## Wie die normale Schleife, aber mit Frame-Budget: ein Schritt kann ueber mehrere Aufrufe verteilt werden.
+## last_stamp rueckt erst vor, wenn alle Buerger den Schritt erledigt haben.
+func _advance_sliced(stamp: int, day_now: int, weekday: int, weather: String) -> void:
+	var budget: int = mind_budget if mind_budget > 0 else (1 << 30)
+	while budget > 0:
+		if _pend_stamp < 0:
+			var nxt := last_stamp + STEP_MINUTES
+			if nxt > stamp:
+				break
+			_pend_stamp = nxt
+			_pend_cursor = 0
+			_pend_ids = minds.keys()
+		var wd := posmod(weekday - (day_now - floori(float(_pend_stamp) / 1440.0)), 7)
+		_pend_wd = wd
+		_pend_weather = weather
+		budget -= _step_slice(_pend_stamp, wd, weather, budget)
+		if _pend_cursor >= _pend_ids.size():
+			last_stamp = _pend_stamp
+			_pend_stamp = -1
+
+
+## Beendet einen angefangenen, verteilten Schritt sofort (vor dem Speichern, damit kein Buerger ihn doppelt rechnet).
+func _flush_pending() -> void:
+	if _pend_stamp < 0:
+		return
+	_step_slice(_pend_stamp, _pend_wd, _pend_weather, 1 << 30)
+	last_stamp = _pend_stamp
+	_pend_stamp = -1
 
 
 func reset_all() -> void:
@@ -133,6 +212,8 @@ func reset_all() -> void:
 	_saved_minds.clear()
 	global_log.clear()
 	last_stamp = -1
+	_pend_stamp = -1
+	_sv_active = false
 	rng.seed = DEFAULT_SEED
 	var keep: Array = defs.values()
 	register_citizens(keep)
@@ -162,10 +243,27 @@ func _step(stamp: int, weekday: int, weather: String) -> void:
 	var hour := float(stamp % 1440) / 60.0
 	var raining := (weather == "rain" or weather == "storm")
 	for id in minds:
-		var mind: NPCMind = minds[id]
-		_apply_step(mind, stamp)
-		if mind.intent.is_empty() or stamp >= mind.next_decision_stamp or _needs_redecision(mind):
-			_decide(mind, stamp, hour, weekday, weather, raining)
+		_step_mind(minds[id] as NPCMind, stamp, hour, weekday, weather, raining)
+
+
+## Rechnet den Schritt fuer hoechstens `budget` Buerger weiter (ab _pend_cursor). Gibt die Anzahl zurueck.
+func _step_slice(stamp: int, weekday: int, weather: String, budget: int) -> int:
+	var hour := float(stamp % 1440) / 60.0
+	var raining := (weather == "rain" or weather == "storm")
+	var n := 0
+	while _pend_cursor < _pend_ids.size() and n < budget:
+		var mind := minds.get(_pend_ids[_pend_cursor]) as NPCMind
+		_pend_cursor += 1
+		n += 1
+		if mind != null:
+			_step_mind(mind, stamp, hour, weekday, weather, raining)
+	return n
+
+
+func _step_mind(mind: NPCMind, stamp: int, hour: float, weekday: int, weather: String, raining: bool) -> void:
+	_apply_step(mind, stamp)
+	if mind.intent.is_empty() or stamp >= mind.next_decision_stamp or _needs_redecision(mind):
+		_decide(mind, stamp, hour, weekday, weather, raining)
 
 
 func _apply_step(mind: NPCMind, stamp: int) -> void:
@@ -302,6 +400,8 @@ func _push_history(mind: NPCMind, entry: Dictionary) -> void:
 # ------------------------------------------------------------------
 
 func save_state() -> void:
+	_flush_pending()
+	_sv_active = false # ein angefangenes schrittweises Speichern wird durch dieses vollstaendige ersetzt
 	var mdata: Dictionary = {}
 	for id in minds:
 		mdata[id] = (minds[id] as NPCMind).to_dict()
@@ -316,23 +416,69 @@ func save_state() -> void:
 		"minds": mdata,
 		"log": log_out,
 	}
+	_write_save_text(JSON.stringify(data, "", true, true))
+	_dirty = false
+
+
+func _write_save_text(text: String) -> void:
 	var tmp_path := save_path + ".tmp"
 	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
 		push_warning("SocietySim: Speichern fehlgeschlagen (%s)" % save_path)
 		return
-	f.store_string(JSON.stringify(data, "", true, true))
+	f.store_string(text)
 	f.close()
 	if DirAccess.rename_absolute(tmp_path, save_path) != OK:
 		# Fallback: direkt schreiben.
 		var f2 := FileAccess.open(save_path, FileAccess.WRITE)
 		if f2 != null:
-			f2.store_string(JSON.stringify(data, "", true, true))
+			f2.store_string(text)
 			f2.close()
+
+
+## Schrittweises Speichern fuer den laufenden Betrieb: JSON.stringify ist der teuerste Teil (ca. 95 %), deshalb wird
+## je Buerger ein Stueck pro Frame erzeugt. Waehrend das laeuft, pausiert advance() kurz (konsistenter Stand);
+## die Spielzeit wird danach nachgeholt. Das Ergebnis ist inhaltlich identisch zu save_state().
+func begin_async_save() -> void:
+	_flush_pending()
+	if minds.is_empty():
+		return
+	var log_out: Array = []
+	for i in range(maxi(0, global_log.size() - 40), global_log.size()):
+		log_out.append(global_log[i])
+	_sv_log = JSON.stringify(log_out, "", true, true)
+	_sv_head = {"version": SAVE_VERSION, "last_stamp": last_stamp, "rng_seed": str(rng.seed), "rng_state": str(rng.state)}
+	_sv_ids = minds.keys()
+	_sv_cursor = 0
+	_sv_parts = PackedStringArray()
+	_sv_active = true
+
+
+## Erzeugt das naechste Stueck. Gibt true zurueck, wenn nichts mehr offen ist (fertig oder nichts zu tun).
+func async_save_step(budget: int = SAVE_SLICE) -> bool:
+	if not _sv_active:
+		return true
+	var n := 0
+	while _sv_cursor < _sv_ids.size() and n < budget:
+		var id := str(_sv_ids[_sv_cursor])
+		_sv_cursor += 1
+		n += 1
+		var mind := minds.get(id) as NPCMind
+		if mind != null:
+			_sv_parts.append("%s:%s" % [JSON.stringify(id), JSON.stringify(mind.to_dict(), "", true, true)])
+	if _sv_cursor < _sv_ids.size():
+		return false
+	_sv_active = false
+	var head := JSON.stringify(_sv_head, "", true, true)
+	var text := head.substr(0, head.length() - 1) + ",\"minds\":{" + ",".join(_sv_parts) + "},\"log\":" + _sv_log + "}"
+	_sv_parts = PackedStringArray()
+	_write_save_text(text)
 	_dirty = false
+	return true
 
 
 func load_state() -> void:
+	_sv_active = false
 	if not FileAccess.file_exists(save_path):
 		return
 	var f := FileAccess.open(save_path, FileAccess.READ)
