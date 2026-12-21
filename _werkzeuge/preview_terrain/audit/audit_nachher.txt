@@ -1,0 +1,324 @@
+Ring aktiv: true
+Wurzel-Kinder: ["GameState", "Society", "MoonlightSocietyMain"]
+Main-Kinder: ["EnvironmentController", "LightBudget", "GraphicsTuner", "CityBuilder", "BurglaryHousePrototype", "PlayerCar", "ChaseCamera", "PlayerCharacter", "Jade", "RainSystem", "SkidmarkManager", "CarAudio", "RaceManager", "PoliceManager", "TrafficManager", "SvjGirlNPC", "JaceNPC", "DeliveryManager", "ParkedWorldVehicles", "DialogueUI", "SleepUI", "NPCInteractionUI", "WorldDirector", "DrivingHUD", "GarageUI", "MenuManager"]
+DEBUG CountrySuedLinden: n=102 mesh=true visible_in_tree=true vis_count=-1 erste Instanz bei (26.65047, 0.0, 242.2429), Eltern /root/MoonlightSocietyMain/CityBuilder/LandstrasseUndStadt
+DEBUG CountrySuedMaple: n=107 mesh=true visible_in_tree=true vis_count=-1 erste Instanz bei (-61.58665, 0.0, 248.6655), Eltern /root/MoonlightSocietyMain/CityBuilder/LandstrasseUndStadt
+DEBUG CountrySuedBeech: n=109 mesh=true visible_in_tree=true vis_count=-1 erste Instanz bei (78.1512, 4.463406, 279.045), Eltern /root/MoonlightSocietyMain/CityBuilder/LandstrasseUndStadt
+DEBUG CountrySuedCypress: n=87 mesh=true visible_in_tree=true vis_count=-1 erste Instanz bei (-23.4649, 0.0, 238.3508), Eltern /root/MoonlightSocietyMain/CityBuilder/LandstrasseUndStadt
+Sichtbare Mesh-Teile (inkl. Instanzen): 4962, Kollisionsformen: 1748
+
+=== B) GEISTER-KOLLISION (keine Optik in 0,7 m Umgebung): 0 Gruppen ===
+
+=== B2) UNSICHTBARE HOHE KOLLISIONSWAENDE (obere Haelfte der Box ohne Optik): 0 Gruppen ===
+
+=== A) OPTIK OHNE KOLLISION (>= 0.45 m hoch, 2724 geprueft): 31 Gruppen ===
+1422 x  Flora / Flora_#_# / #MultiMeshInstance#D#  z.B. (57,0.3,102; 0.8x0.6x0.8) (61,0.4,108; 0.8x0.7x0.8) (61,0.4,109; 0.8x0.7x0.8)
+  86 x  Flora / Flora_-#_# / #MultiMeshInstance#D#  z.B. (-41,0.3,121; 1.0x0.6x1.0) (-40,0.3,121; 0.7x0.6x0.7) (-46,0.4,121; 1.3x0.9x1.3)
+  61 x  CityBuilder / InstancedTownStreetlife / LanternPoles  z.B. (182,5.5,-180; 0.4x5.1x0.4) (-13,2.7,33; 0.4x5.1x0.4) (-28,2.7,-29; 0.4x5.1x0.4)
+  12 x  MoonlightSocietyMain / BurglaryHousePrototype / #MeshInstance#D#  z.B. (42,0.3,93; 0.2x0.5x0.2) (44,0.3,93; 0.2x0.5x0.2) (47,0.9,92; 2.0x1.8x0.7)
+   6 x  WorldRaceBeacons / #Node#D# / #MeshInstance#D#  z.B. (6,2.6,118; 0.6x5.2x0.6) (-76,2.6,166; 0.6x5.2x0.6) (-12,2.6,-166; 0.6x5.2x0.6)
+   4 x  CityBuilder / InstancedTownStreetlife / RealisticBeechTrees  z.B. (3,4.2,39; 10.5x8.9x11.0) (-134,4.2,131; 12.5x8.7x12.5) (-54,4.2,-172; 9.4x8.7x8.7)
+   4 x  PeugeotSteerPivot_# / PeugeotSpinHub_# / #MeshInstance#D#  z.B. (-12,0.3,69; 0.6x0.6x0.3) (-12,0.3,68; 0.6x0.6x0.3) (-10,0.3,70; 0.6x0.6x0.3)
+   3 x  LandstrasseUndStadt / EuroWorkshop / WorkshopMesh_#  z.B. (-148,2.6,1656; 11.4x5.2x12.2) (-148,4.1,1656; 11.2x8.2x11.4) (-148,0.7,1661; 8.0x1.3x0.9)
+   3 x  RootNode / SpotLight_# / SpotLight_#_SpotLight_#  z.B. (75,1.3,1656; 3.9x1.0x3.9) (74,1.2,1660; 3.1x0.7x2.2) (72,1.2,1660; 3.1x0.7x2.2)
+   2 x  CityBuilder / InstancedTownStreetlife / RealisticMapleTrees  z.B. (-163,5.6,93; 11.6x11.7x11.5) (-186,5.0,-58; 11.3x10.4x11.5)
+   2 x  CityBuilder / InstancedTownStreetlife / RealisticLindenTrees  z.B. (-203,3.9,-29; 11.3x7.8x11.1) (-114,4.4,-169; 10.8x9.5x11.1)
+   2 x  WalkableVenues / Venue_cafe_lindenhof / VenueMesh_cafe_lindenhof_#  z.B. (23,0.4,48; 1.2x0.7x7.1) (23,2.3,48; 1.8x2.9x7.0)
+   2 x  CityBuilder / AutobahnRing / NeonAusleger_#_#  z.B. (250,4.9,314; 22.3x9.8x0.6) (-274,4.9,452; 22.3x9.8x0.6)
+   2 x  HistoricLandmarksAndServices / SeoulLotusRestaurant / SeoulLotusMesh_#  z.B. (-12,2.8,74; 0.5x0.5x9.3) (-18,2.2,74; 0.9x2.8x7.3)
+   1 x  RootNode / SpotLight / SpotLight_SpotLight_#  z.B. (71,1.3,1656; 3.9x1.0x3.9)
+   1 x  seoul_lady / Skeleton#D / Body  z.B. (-20,1.0,74; 0.3x1.6x1.4)
+   1 x  Peugeot_#_Body / Object_# / Peugeot_#_Body_carclr_#  z.B. (-11,0.8,69; 3.0x1.2x2.3)
+   1 x  Peugeot_#_Body / Object_# / Peugeot_#_Body_plastics_#  z.B. (-11,0.9,69; 1.9x1.1x1.9)
+   1 x  Peugeot_#_Underbody / Object_# / Peugeot_#_Underbody_black_#  z.B. (-11,0.4,69; 4.0x0.5x2.5)
+   1 x  Kit_Rallye / Object_# / Kit_Rallye_carclr_#  z.B. (-11,0.5,69; 3.4x0.6x2.4)
+   1 x  EuropeanTownBuildings / District_#_-# / EuroBld_#_-#_#  z.B. (55,3.9,-177; 44.4x2.5x30.8)
+   1 x  Peugeot_#_Driver_Door / Object_# / Peugeot_#_Driver_Door_carclr_#  z.B. (-11,0.9,69; 1.3x1.1x0.6)
+   1 x  Peugeot_#_Driver_Door / Object_# / Peugeot_#_Driver_Door_plastics_#  z.B. (-11,1.1,69; 1.2x0.6x0.6)
+   1 x  Peugeot_#_Pasngr_Door / Object_# / Peugeot_#_Pasngr_Door_glass_#  z.B. (-11,1.1,68; 0.9x0.5x0.4)
+   1 x  Peugeot_#_Pasngr_Door / Object_# / Peugeot_#_Pasngr_Door_plastics_#  z.B. (-11,1.1,68; 1.2x0.6x0.6)
+   1 x  Peugeot_#_Pasngr_Door / Object_# / Peugeot_#_Pasngr_Door_carclr_#  z.B. (-11,0.9,68; 1.3x1.1x0.6)
+   1 x  #_Seat_pasngr / Object_# / #_Seat_pasngr_plastics_#  z.B. (-11,0.8,68; 1.0x0.9x0.8)
+   1 x  #_Seat / Object_# / #_Seat_plastics_#  z.B. (-11,0.8,69; 1.0x0.9x0.8)
+   1 x  Peugeot_#_Front_fenders / Object_# / Peugeot_#_Front_fenders_carclr_#  z.B. (-12,0.6,68; 1.3x0.7x1.9)
+   1 x  Peugeot_#_Trunk / Object_# / Peugeot_#_Trunk_carclr_#  z.B. (-9,1.0,69; 1.0x0.7x1.6)
+   1 x  Peugeot_#_Driver_Door / Object_# / Peugeot_#_Driver_Door_glass_#  z.B. (-11,1.1,69; 0.9x0.5x0.4)
+
+=== D) ZUSAMMENGEFASSTE MESHES: Anteil senkrechter Flaechen (0,45-6 m ueber Boden) MIT Kollision ===
+von aussen   0 %  (Strahl 0 / Kugel 8 von 16)  LandstrasseUndStadt/SuedstadtSkyline_NW_14  [MeshInstance3D] Mitte (-173,1312) Groesse 21x22
+von aussen   0 %  (Strahl 0 / Kugel 56 von 112)  LandstrasseUndStadt/SuedstadtSkyline_NE_2  [MeshInstance3D] Mitte (133,1417) Groesse 222x236
+von aussen   0 %  (Strahl 0 / Kugel 64 von 128)  LandstrasseUndStadt/SuedstadtSkyline_NE_9  [MeshInstance3D] Mitte (219,1432) Groesse 327x189
+von aussen   0 %  (Strahl 0 / Kugel 48 von 96)  LandstrasseUndStadt/SuedstadtSkyline_NE_11  [MeshInstance3D] Mitte (206,1418) Groesse 367x231
+von aussen   0 %  (Strahl 0 / Kugel 32 von 64)  LandstrasseUndStadt/SuedstadtSkyline_NE_12  [MeshInstance3D] Mitte (220,1471) Groesse 202x186
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_-1_-1/EuroBld_-1_-1_22  [MeshInstance3D] Mitte (-59,-77) Groesse 26x113
+von aussen   0 %  (Strahl 0 / Kugel 32 von 64)  LandstrasseUndStadt/SuedstadtSkyline_SW_2  [MeshInstance3D] Mitte (-119,1775) Groesse 187x262
+von aussen   0 %  (Strahl 0 / Kugel 104 von 208)  LandstrasseUndStadt/SuedstadtSkyline_SW_7  [MeshInstance3D] Mitte (-151,1773) Groesse 264x252
+von aussen   0 %  (Strahl 0 / Kugel 32 von 64)  LandstrasseUndStadt/SuedstadtSkyline_SW_10  [MeshInstance3D] Mitte (-134,1789) Groesse 230x229
+von aussen   0 %  (Strahl 0 / Kugel 24 von 48)  LandstrasseUndStadt/SuedstadtSkyline_SW_13  [MeshInstance3D] Mitte (-140,1758) Groesse 221x96
+von aussen   0 %  (Strahl 0 / Kugel 48 von 96)  LandstrasseUndStadt/SuedstadtSkyline_SE_2  [MeshInstance3D] Mitte (148,1804) Groesse 258x194
+von aussen   0 %  (Strahl 0 / Kugel 64 von 128)  LandstrasseUndStadt/SuedstadtSkyline_SE_7  [MeshInstance3D] Mitte (167,1794) Groesse 296x227
+von aussen   0 %  (Strahl 0 / Kugel 40 von 80)  LandstrasseUndStadt/SuedstadtSkyline_SE_12  [MeshInstance3D] Mitte (183,1774) Groesse 196x261
+von aussen   0 %  (Strahl 0 / Kugel 16 von 32)  LandstrasseUndStadt/SuedstadtSkyline_SE_13  [MeshInstance3D] Mitte (222,1842) Groesse 54x43
+von aussen   0 %  (Strahl 0 / Kugel 0 von 90)  LandstrasseUndStadt/LandUndStadtDeko_1  [MeshInstance3D] Mitte (0,1068) Groesse 714x1778
+von aussen   0 %  (Strahl 0 / Kugel 0 von 8)  District_-1_0/EuroBld_-1_0_21  [MeshInstance3D] Mitte (-57,20) Groesse 55x50
+von aussen   0 %  (Strahl 0 / Kugel 0 von 8)  District_0_-1/EuroBld_0_-1_30  [MeshInstance3D] Mitte (92,-27) Groesse 69x36
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_0_-1/EuroBld_0_-1_33  [MeshInstance3D] Mitte (105,-27) Groesse 68x27
+von aussen   0 %  (Strahl 0 / Kugel 0 von 8)  District_-1_0/EuroBld_-1_0_5  [MeshInstance3D] Mitte (-72,25) Groesse 106x27
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_-1_-1/EuroBld_-1_-1_5  [MeshInstance3D] Mitte (-54,-38) Groesse 40x53
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_1_0/EuroBld_1_0_18  [MeshInstance3D] Mitte (172,33) Groesse 29x66
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_0_0/EuroBld_0_0_20  [MeshInstance3D] Mitte (64,80) Groesse 84x124
+von aussen   0 %  (Strahl 0 / Kugel 0 von 10)  District_0_-1/EuroBld_0_-1_5  [MeshInstance3D] Mitte (66,-25) Groesse 96x40
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_0_1/EuroBld_0_1_5  [MeshInstance3D] Mitte (79,159) Groesse 74x26
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_-1_-2/EuroBld_-1_-2_5  [MeshInstance3D] Mitte (-89,-157) Groesse 60x41
+von aussen   0 %  (Strahl 0 / Kugel 30 von 65)  AutobahnRing/AutobahnNeonDeko_3  [MeshInstance3D] Mitte (0,1311) Groesse 1184x2175
+von aussen   0 %  (Strahl 0 / Kugel 0 von 76)  AutobahnRing/AutobahnNeonDeko_4  [MeshInstance3D] Mitte (-385,1084) Groesse 152x329
+von aussen   0 %  (Strahl 0 / Kugel 0 von 152)  AutobahnRing/AutobahnNeonDeko_5  [MeshInstance3D] Mitte (-230,1658) Groesse 462x1478
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_0_-1/EuroBld_0_-1_21  [MeshInstance3D] Mitte (69,-30) Groesse 61x27
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_-1_0/EuroBld_-1_0_30  [MeshInstance3D] Mitte (-80,41) Groesse 59x25
+von aussen   0 %  (Strahl 0 / Kugel 64 von 128)  LandstrasseUndStadt/SuedstadtSkyline_NW_12  [MeshInstance3D] Mitte (-218,1436) Groesse 331x254
+von aussen   0 %  (Strahl 0 / Kugel 48 von 96)  LandstrasseUndStadt/SuedstadtSkyline_NW_9  [MeshInstance3D] Mitte (-186,1454) Groesse 258x153
+von aussen   0 %  (Strahl 0 / Kugel 88 von 176)  LandstrasseUndStadt/SuedstadtSkyline_NW_2  [MeshInstance3D] Mitte (-154,1434) Groesse 262x196
+von aussen   0 %  (Strahl 0 / Kugel 0 von 6)  District_-1_0/EuroBld_-1_0_27  [MeshInstance3D] Mitte (-67,35) Groesse 55x28
+von aussen  10 %  (Strahl 3 / Kugel 22 von 30)  HistorischesRathaus/TownHallMesh_1  [MeshInstance3D] Mitte (0,-49) Groesse 27x17
+von aussen  23 %  (Strahl 62 / Kugel 188 von 264)  LandstrasseUndStadt/LandUndStadtDeko_10  [MeshInstance3D] Mitte (0,1430) Groesse 27x223
+von aussen  26 %  (Strahl 5 / Kugel 0 von 19)  LandstrasseUndStadt/SuedstadtSkyline_NW_1  [MeshInstance3D] Mitte (-203,1432) Groesse 360x262
+von aussen  29 %  (Strahl 5 / Kugel 0 von 17)  LandstrasseUndStadt/SuedstadtSkyline_SE_1  [MeshInstance3D] Mitte (167,1775) Groesse 297x265
+von aussen  33 %  (Strahl 4 / Kugel 6 von 12)  District_0_0/EuroBld_0_0_26  [MeshInstance3D] Mitte (32,46) Groesse 34x98
+von aussen  33 %  (Strahl 16 / Kugel 24 von 48)  StadttorViadukt/ViaductMesh_0  [MeshInstance3D] Mitte (-66,-90) Groesse 26x44
+von aussen  33 %  (Strahl 24 / Kugel 56 von 72)  AlteBergkapelle/ChapelMesh_0  [MeshInstance3D] Mitte (-28,-202) Groesse 15x21
+von aussen  33 %  (Strahl 16 / Kugel 24 von 48)  District_0_-1/EuroBld_0_-1_35  [MeshInstance3D] Mitte (88,-70) Groesse 107x136
+von aussen  33 %  (Strahl 4 / Kugel 6 von 12)  District_-1_0/EuroBld_-1_0_24  [MeshInstance3D] Mitte (-60,40) Groesse 69x37
+von aussen  33 %  (Strahl 8 / Kugel 0 von 24)  LandstrasseUndStadt/SuedstadtSkyline_SW_3  [MeshInstance3D] Mitte (-151,1775) Groesse 265x263
+von aussen  33 %  (Strahl 6 / Kugel 0 von 18)  LandstrasseUndStadt/SuedstadtSkyline_NE_3  [MeshInstance3D] Mitte (206,1431) Groesse 367x265
+von aussen  42 %  (Strahl 10 / Kugel 0 von 24)  LandstrasseUndStadt/SuedstadtSkyline_SE_6  [MeshInstance3D] Mitte (64,1826) Groesse 90x163
+von aussen  42 %  (Strahl 10 / Kugel 0 von 24)  LandstrasseUndStadt/SuedstadtSkyline_NW_6  [MeshInstance3D] Mitte (-170,1446) Groesse 220x218
+von aussen  45 %  (Strahl 22 / Kugel 49 von 49)  District_-1_0/EuroBld_-1_0_3  [MeshInstance3D] Mitte (-73,54) Groesse 107x121
+von aussen  45 %  (Strahl 18 / Kugel 40 von 40)  District_1_-1/EuroBld_1_-1_3  [MeshInstance3D] Mitte (168,-63) Groesse 76x132
+von aussen  46 %  (Strahl 16 / Kugel 35 von 35)  District_-2_-1/EuroBld_-2_-1_7  [MeshInstance3D] Mitte (-176,-67) Groesse 82x126
+von aussen  47 %  (Strahl 77 / Kugel 156 von 165)  AutobahnRing/AutobahnNeonDeko_2  [MeshInstance3D] Mitte (-0,1325) Groesse 1330x2143
+von aussen  48 %  (Strahl 42 / Kugel 87 von 88)  District_0_-2/EuroBld_0_-2_5  [MeshInstance3D] Mitte (62,-172) Groesse 127x57
+von aussen  48 %  (Strahl 14 / Kugel 29 von 29)  District_0_-1/EuroBld_0_-1_3  [MeshInstance3D] Mitte (80,-70) Groesse 122x137
+von aussen  49 %  (Strahl 28 / Kugel 57 von 57)  District_-2_-1/EuroBld_-2_-1_5  [MeshInstance3D] Mitte (-176,-67) Groesse 82x125
+von aussen  49 %  (Strahl 32 / Kugel 65 von 65)  District_-1_1/EuroBld_-1_1_5  [MeshInstance3D] Mitte (-74,164) Groesse 119x51
+von aussen  50 %  (Strahl 29 / Kugel 58 von 58)  District_-2_-2/EuroBld_-2_-2_5  [MeshInstance3D] Mitte (-164,-151) Groesse 48x43
+von aussen  50 %  (Strahl 46 / Kugel 92 von 92)  District_-2_-1/EuroBld_-2_-1_30  [MeshInstance3D] Mitte (-167,-84) Groesse 27x43
+von aussen  50 %  (Strahl 49 / Kugel 98 von 98)  District_0_-1/EuroBld_0_-1_22  [MeshInstance3D] Mitte (67,-73) Groesse 64x97
+von aussen  50 %  (Strahl 12 / Kugel 24 von 24)  District_-1_-1/EuroBld_-1_-1_3  [MeshInstance3D] Mitte (-70,-71) Groesse 132x132
+von aussen  50 %  (Strahl 33 / Kugel 66 von 66)  District_-1_-2/EuroBld_-1_-2_29  [MeshInstance3D] Mitte (-59,-164) Groesse 119x61
+von aussen  50 %  (Strahl 46 / Kugel 92 von 92)  District_0_-2/EuroBld_0_-2_27  [MeshInstance3D] Mitte (104,-169) Groesse 44x39
+von aussen  50 %  (Strahl 8 / Kugel 10 von 16)  District_0_-2/EuroBld_0_-2_28  [MeshInstance3D] Mitte (38,-154) Groesse 79x18
+von aussen  50 %  (Strahl 58 / Kugel 116 von 116)  District_-2_0/EuroBld_-2_0_3  [MeshInstance3D] Mitte (-186,80) Groesse 23x63
+von aussen  50 %  (Strahl 32 / Kugel 64 von 64)  District_1_-2/EuroBld_1_-2_3  [MeshInstance3D] Mitte (162,-154) Groesse 60x51
+von aussen  50 %  (Strahl 4 / Kugel 8 von 8)  LandstrasseUndStadt/LandUndStadtDeko_11  [MeshInstance3D] Mitte (0,1430) Groesse 21x224
+von aussen  50 %  (Strahl 34 / Kugel 68 von 68)  District_1_-2/EuroBld_1_-2_8  [MeshInstance3D] Mitte (164,-154) Groesse 63x50
+von aussen  50 %  (Strahl 21 / Kugel 42 von 42)  District_0_1/EuroBld_0_1_3  [MeshInstance3D] Mitte (72,156) Groesse 96x48
+von aussen  50 %  (Strahl 39 / Kugel 78 von 78)  District_-1_1/EuroBld_-1_1_18  [MeshInstance3D] Mitte (-59,164) Groesse 69x49
+von aussen  50 %  (Strahl 50 / Kugel 100 von 100)  District_-1_-2/EuroBld_-1_-2_20  [MeshInstance3D] Mitte (-106,-177) Groesse 57x19
+von aussen  50 %  (Strahl 21 / Kugel 41 von 42)  District_0_0/EuroBld_0_0_8  [MeshInstance3D] Mitte (56,69) Groesse 98x144
+von aussen  50 %  (Strahl 56 / Kugel 112 von 112)  District_1_0/EuroBld_1_0_20  [MeshInstance3D] Mitte (170,73) Groesse 50x31
+von aussen  50 %  (Strahl 123 / Kugel 242 von 244)  SichtbareWeltgrenzen/GrenzDeko_0  [MeshInstance3D] Mitte (0,-310) Groesse 732x1
+von aussen  52 %  (Strahl 33 / Kugel 64 von 64)  District_0_0/EuroBld_0_0_10  [MeshInstance3D] Mitte (36,73) Groesse 25x131
+von aussen  52 %  (Strahl 30 / Kugel 55 von 58)  District_1_0/EuroBld_1_0_5  [MeshInstance3D] Mitte (168,66) Groesse 56x131
+von aussen  52 %  (Strahl 37 / Kugel 71 von 71)  District_-2_0/EuroBld_-2_0_28  [MeshInstance3D] Mitte (-167,59) Groesse 73x127
+von aussen  52 %  (Strahl 48 / Kugel 92 von 92)  District_1_-1/EuroBld_1_-1_32  [MeshInstance3D] Mitte (161,-80) Groesse 18x55
+von aussen  52 %  (Strahl 21 / Kugel 40 von 40)  District_-1_-1/EuroBld_-1_-1_8  [MeshInstance3D] Mitte (-70,-72) Groesse 131x134
+von aussen  53 %  (Strahl 40 / Kugel 76 von 76)  District_1_-1/EuroBld_1_-1_8  [MeshInstance3D] Mitte (168,-63) Groesse 76x131
+von aussen  54 %  (Strahl 45 / Kugel 84 von 84)  District_1_0/EuroBld_1_0_3  [MeshInstance3D] Mitte (173,57) Groesse 47x36
+von aussen  54 %  (Strahl 63 / Kugel 116 von 116)  District_1_-1/EuroBld_1_-1_30  [MeshInstance3D] Mitte (177,-67) Groesse 39x58
+von aussen  55 %  (Strahl 12 / Kugel 22 von 22)  District_-2_0/EuroBld_-2_0_7  [MeshInstance3D] Mitte (-166,59) Groesse 65x127
+von aussen  55 %  (Strahl 35 / Kugel 64 von 64)  District_0_0/EuroBld_0_0_29  [MeshInstance3D] Mitte (60,110) Groesse 91x63
+von aussen  55 %  (Strahl 29 / Kugel 52 von 53)  District_0_1/EuroBld_0_1_8  [MeshInstance3D] Mitte (71,157) Groesse 96x48
+von aussen  57 %  (Strahl 77 / Kugel 115 von 134)  ClubBody/ClubShell_0  [MeshInstance3D] Mitte (65,1666) Groesse 51x42
+von aussen  59 %  (Strahl 16 / Kugel 27 von 27)  District_-1_1/EuroBld_-1_1_3  [MeshInstance3D] Mitte (-73,164) Groesse 117x51
+von aussen  59 %  (Strahl 38 / Kugel 64 von 64)  District_-1_0/EuroBld_-1_0_10  [MeshInstance3D] Mitte (-52,40) Groesse 64x22
+von aussen  59 %  (Strahl 22 / Kugel 37 von 37)  District_0_-1/EuroBld_0_-1_10  [MeshInstance3D] Mitte (73,-46) Groesse 108x98
+von aussen  61 %  (Strahl 19 / Kugel 31 von 31)  District_-1_0/EuroBld_-1_0_8  [MeshInstance3D] Mitte (-73,54) Groesse 106x120
+von aussen  63 %  (Strahl 24 / Kugel 38 von 38)  District_0_-1/EuroBld_0_-1_8  [MeshInstance3D] Mitte (80,-67) Groesse 121x141
+von aussen  65 %  (Strahl 31 / Kugel 48 von 48)  ClubBody/ClubShell_1  [MeshInstance3D] Mitte (67,1666) Groesse 48x41
+von aussen  67 %  (Strahl 16 / Kugel 18 von 24)  District_-1_0/EuroBld_-1_0_25  [MeshInstance3D] Mitte (-60,61) Groesse 48x106
+von aussen  67 %  (Strahl 16 / Kugel 18 von 24)  District_1_0/EuroBld_1_0_28  [MeshInstance3D] Mitte (155,58) Groesse 21x63
+von aussen  67 %  (Strahl 16 / Kugel 18 von 24)  District_-2_-1/EuroBld_-2_-1_2  [MeshInstance3D] Mitte (-192,-33) Groesse 54x57
+von aussen  67 %  (Strahl 16 / Kugel 18 von 24)  District_1_0/EuroBld_1_0_32  [MeshInstance3D] Mitte (156,57) Groesse 17x37
+von aussen  67 %  (Strahl 8 / Kugel 10 von 12)  HistorischesRathaus/TownHallMesh_0  [MeshInstance3D] Mitte (0,-49) Groesse 26x17
+von aussen  67 %  (Strahl 16 / Kugel 18 von 24)  District_1_0/EuroBld_1_0_16  [MeshInstance3D] Mitte (168,56) Groesse 59x89
+von aussen  71 %  (Strahl 34 / Kugel 35 von 48)  LandstrasseUndStadt/LandUndStadtDeko_3  [MeshInstance3D] Mitte (0,1092) Groesse 702x1736
+von aussen  71 %  (Strahl 20 / Kugel 22 von 28)  District_-1_1/EuroBld_-1_1_21  [MeshInstance3D] Mitte (-107,176) Groesse 55x27
+von aussen  71 %  (Strahl 20 / Kugel 22 von 28)  District_-1_-2/EuroBld_-1_-2_19  [MeshInstance3D] Mitte (-67,-182) Groesse 135x28
+von aussen  71 %  (Strahl 20 / Kugel 22 von 28)  District_-2_0/EuroBld_-2_0_21  [MeshInstance3D] Mitte (-167,42) Groesse 40x93
+von aussen  74 %  (Strahl 78 / Kugel 88 von 105)  PanoramastrasseBergpass/PanoramaStoneWalls_0  [MeshInstance3D] Mitte (225,-41) Groesse 153x289
+von aussen  75 %  (Strahl 24 / Kugel 26 von 32)  District_0_1/EuroBld_0_1_2  [MeshInstance3D] Mitte (82,159) Groesse 76x44
+von aussen  75 %  (Strahl 24 / Kugel 26 von 32)  District_1_-1/EuroBld_1_-1_20  [MeshInstance3D] Mitte (171,-58) Groesse 41x122
+von aussen  75 %  (Strahl 6 / Kugel 0 von 8)  LandstrasseUndStadt/SuedstadtSkyline_NE_1  [MeshInstance3D] Mitte (64,1522) Groesse 31x26
+von aussen  80 %  (Strahl 4 / Kugel 5 von 5)  District_-2_-1/EuroBld_-2_-1_1  [MeshInstance3D] Mitte (-176,-68) Groesse 86x128
+von aussen  82 %  (Strahl 36 / Kugel 38 von 44)  District_-1_1/EuroBld_-1_1_17  [MeshInstance3D] Mitte (-62,164) Groesse 77x54
+von aussen  83 %  (Strahl 5 / Kugel 6 von 6)  District_1_-2/EuroBld_1_-2_1  [MeshInstance3D] Mitte (164,-154) Groesse 66x54
+von aussen  83 %  (Strahl 5 / Kugel 6 von 6)  District_-2_0/EuroBld_-2_0_1  [MeshInstance3D] Mitte (-167,59) Groesse 75x129
+von aussen  83 %  (Strahl 5 / Kugel 6 von 6)  District_-2_-2/EuroBld_-2_-2_1  [MeshInstance3D] Mitte (-164,-151) Groesse 50x47
+von aussen  88 %  (Strahl 59 / Kugel 62 von 67)  AutobahnRing/AutobahnNeonDeko_0  [MeshInstance3D] Mitte (-0,1477) Groesse 1333x1843
+von aussen  89 %  (Strahl 8 / Kugel 9 von 9)  District_1_-1/EuroBld_1_-1_1  [MeshInstance3D] Mitte (169,-63) Groesse 79x133
+von aussen  90 %  (Strahl 70 / Kugel 70 von 78)  District_0_-1/EuroBld_0_-1_13  [MeshInstance3D] Mitte (80,-67) Groesse 121x140
+von aussen  90 %  (Strahl 9 / Kugel 10 von 10)  District_1_0/EuroBld_1_0_1  [MeshInstance3D] Mitte (168,66) Groesse 59x133
+von aussen  92 %  (Strahl 44 / Kugel 44 von 48)  District_0_1/EuroBld_0_1_16  [MeshInstance3D] Mitte (74,158) Groesse 90x44
+von aussen  92 %  (Strahl 22 / Kugel 22 von 24)  District_0_0/EuroBld_0_0_17  [MeshInstance3D] Mitte (55,67) Groesse 96x140
+von aussen  92 %  (Strahl 48 / Kugel 48 von 52)  District_-1_0/EuroBld_-1_0_17  [MeshInstance3D] Mitte (-77,56) Groesse 98x116
+von aussen  93 %  (Strahl 54 / Kugel 54 von 58)  District_1_0/EuroBld_1_0_12  [MeshInstance3D] Mitte (168,68) Groesse 45x127
+von aussen  94 %  (Strahl 34 / Kugel 34 von 36)  District_-2_0/EuroBld_-2_0_6  [MeshInstance3D] Mitte (-163,59) Groesse 64x126
+von aussen  95 %  (Strahl 36 / Kugel 36 von 38)  District_-1_-2/EuroBld_-1_-2_15  [MeshInstance3D] Mitte (-71,-162) Groesse 123x58
+von aussen  95 %  (Strahl 19 / Kugel 0 von 20)  LandstrasseUndStadt/SuedstadtSkyline_SW_1  [MeshInstance3D] Mitte (-138,1775) Groesse 224x262
+von aussen  96 %  (Strahl 54 / Kugel 54 von 56)  District_-1_-2/EuroBld_-1_-2_13  [MeshInstance3D] Mitte (-67,-161) Groesse 134x56
+von aussen  97 %  (Strahl 56 / Kugel 56 von 58)  District_-1_1/EuroBld_-1_1_12  [MeshInstance3D] Mitte (-73,166) Groesse 113x46
+von aussen  97 %  (Strahl 58 / Kugel 58 von 60)  District_0_-2/EuroBld_0_-2_10  [MeshInstance3D] Mitte (63,-173) Groesse 126x52
+von aussen  97 %  (Strahl 64 / Kugel 64 von 66)  District_0_0/EuroBld_0_0_9  [MeshInstance3D] Mitte (55,68) Groesse 96x142
+von aussen  97 %  (Strahl 66 / Kugel 66 von 68)  District_-2_-1/EuroBld_-2_-1_6  [MeshInstance3D] Mitte (-174,-66) Groesse 78x123
+von aussen  97 %  (Strahl 68 / Kugel 68 von 70)  District_1_0/EuroBld_1_0_10  [MeshInstance3D] Mitte (168,67) Groesse 55x130
+von aussen  98 %  (Strahl 83 / Kugel 83 von 85)  District_-1_-2/EuroBld_-1_-2_8  [MeshInstance3D] Mitte (-67,-164) Groesse 134x61
+von aussen  98 %  (Strahl 88 / Kugel 88 von 90)  District_-1_1/EuroBld_-1_1_6  [MeshInstance3D] Mitte (-75,162) Groesse 117x47
+von aussen  98 %  (Strahl 88 / Kugel 88 von 90)  District_1_-1/EuroBld_1_-1_15  [MeshInstance3D] Mitte (168,-68) Groesse 76x121
+von aussen  99 %  (Strahl 92 / Kugel 92 von 93)  District_-2_0/EuroBld_-2_0_5  [MeshInstance3D] Mitte (-167,59) Groesse 72x127
+von aussen 100 %  (Strahl 9 / Kugel 9 von 9)  District_-1_1/EuroBld_-1_1_1  [MeshInstance3D] Mitte (-74,164) Groesse 120x54
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-1_1/EuroBld_-1_1_0  [MeshInstance3D] Mitte (-58,163) Groesse 86x51
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_0_1/EuroBld_0_1_33  [MeshInstance3D] Mitte (67,142) Groesse 25x11
+von aussen 100 %  (Strahl 70 / Kugel 70 von 70)  District_0_1/EuroBld_0_1_9  [MeshInstance3D] Mitte (71,156) Groesse 94x47
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-1_1/EuroBld_-1_1_16  [MeshInstance3D] Mitte (-64,166) Groesse 58x49
+von aussen 100 %  (Strahl 70 / Kugel 70 von 70)  District_0_1/EuroBld_0_1_10  [MeshInstance3D] Mitte (82,160) Groesse 76x42
+von aussen 100 %  (Strahl 38 / Kugel 38 von 38)  District_-1_1/EuroBld_-1_1_10  [MeshInstance3D] Mitte (-75,162) Groesse 108x43
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_0_1/EuroBld_0_1_13  [MeshInstance3D] Mitte (72,158) Groesse 80x40
+von aussen 100 %  (Strahl 34 / Kugel 34 von 34)  District_-1_1/EuroBld_-1_1_9  [MeshInstance3D] Mitte (-64,165) Groesse 98x47
+von aussen 100 %  (Strahl 26 / Kugel 26 von 26)  District_0_1/EuroBld_0_1_17  [MeshInstance3D] Mitte (70,157) Groesse 70x48
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_0_1/EuroBld_0_1_19  [MeshInstance3D] Mitte (71,157) Groesse 61x52
+von aussen 100 %  (Strahl 58 / Kugel 58 von 58)  District_0_1/EuroBld_0_1_21  [MeshInstance3D] Mitte (63,158) Groesse 78x41
+von aussen 100 %  (Strahl 42 / Kugel 42 von 42)  District_-2_-2/EuroBld_-2_-2_3  [MeshInstance3D] Mitte (-163,-148) Groesse 49x39
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_-2_-2/EuroBld_-2_-2_6  [MeshInstance3D] Mitte (-160,-151) Groesse 40x43
+von aussen 100 %  (Strahl 10 / Kugel 10 von 10)  District_-2_-2/EuroBld_-2_-2_9  [MeshInstance3D] Mitte (-159,-149) Groesse 38x35
+von aussen 100 %  (Strahl 20 / Kugel 20 von 20)  District_-2_-2/EuroBld_-2_-2_12  [MeshInstance3D] Mitte (-162,-151) Groesse 44x43
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_-2_-2/EuroBld_-2_-2_13  [MeshInstance3D] Mitte (-164,-148) Groesse 47x38
+von aussen 100 %  (Strahl 56 / Kugel 56 von 56)  District_0_-2/EuroBld_0_-2_0  [MeshInstance3D] Mitte (67,-172) Groesse 119x60
+von aussen 100 %  (Strahl 9 / Kugel 9 von 9)  District_0_-2/EuroBld_0_-2_1  [MeshInstance3D] Mitte (62,-172) Groesse 129x61
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_0_-2/EuroBld_0_-2_2  [MeshInstance3D] Mitte (35,-195) Groesse 56x14
+von aussen 100 %  (Strahl 81 / Kugel 81 von 81)  District_0_-2/EuroBld_0_-2_3  [MeshInstance3D] Mitte (42,-176) Groesse 70x48
+von aussen 100 %  (Strahl 50 / Kugel 50 von 50)  District_0_-2/EuroBld_0_-2_6  [MeshInstance3D] Mitte (64,-175) Groesse 114x50
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_0_-2/EuroBld_0_-2_7  [MeshInstance3D] Mitte (61,-171) Groesse 126x57
+von aussen 100 %  (Strahl 112 / Kugel 112 von 112)  District_0_-2/EuroBld_0_-2_12  [MeshInstance3D] Mitte (60,-172) Groesse 123x57
+von aussen 100 %  (Strahl 106 / Kugel 106 von 106)  District_0_-2/EuroBld_0_-2_19  [MeshInstance3D] Mitte (42,-174) Groesse 86x54
+von aussen 100 %  (Strahl 46 / Kugel 46 von 46)  District_0_-2/EuroBld_0_-2_21  [MeshInstance3D] Mitte (62,-169) Groesse 124x51
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_0_-2/EuroBld_0_-2_22  [MeshInstance3D] Mitte (72,-175) Groesse 47x53
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_0_-2/EuroBld_0_-2_24  [MeshInstance3D] Mitte (42,-173) Groesse 87x57
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_0_-2/EuroBld_0_-2_25  [MeshInstance3D] Mitte (98,-175) Groesse 56x52
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_0_-2/EuroBld_0_-2_29  [MeshInstance3D] Mitte (63,-153) Groesse 98x22
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_1_-2/EuroBld_1_-2_9  [MeshInstance3D] Mitte (164,-152) Groesse 63x46
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_1_-2/EuroBld_1_-2_12  [MeshInstance3D] Mitte (160,-155) Groesse 56x48
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_1_-2/EuroBld_1_-2_14  [MeshInstance3D] Mitte (164,-151) Groesse 54x46
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  InstancedTownStreetlife/CafesAndBenches_3  [MeshInstance3D] Mitte (1,1) Groesse 243x260
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_-1_1/EuroBld_-1_1_20  [MeshInstance3D] Mitte (-79,165) Groesse 110x52
+von aussen 100 %  (Strahl 70 / Kugel 70 von 70)  District_-1_1/EuroBld_-1_1_25  [MeshInstance3D] Mitte (-76,161) Groesse 73x46
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-2_0/EuroBld_-2_0_0  [MeshInstance3D] Mitte (-174,93) Groesse 51x37
+von aussen 100 %  (Strahl 60 / Kugel 60 von 60)  District_-2_0/EuroBld_-2_0_10  [MeshInstance3D] Mitte (-164,63) Groesse 66x118
+von aussen 100 %  (Strahl 42 / Kugel 42 von 42)  District_-2_0/EuroBld_-2_0_14  [MeshInstance3D] Mitte (-166,62) Groesse 65x121
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_-2_0/EuroBld_-2_0_16  [MeshInstance3D] Mitte (-170,94) Groesse 60x39
+von aussen 100 %  (Strahl 48 / Kugel 48 von 48)  District_-2_0/EuroBld_-2_0_17  [MeshInstance3D] Mitte (-170,61) Groesse 66x124
+von aussen 100 %  (Strahl 32 / Kugel 32 von 32)  District_-2_0/EuroBld_-2_0_20  [MeshInstance3D] Mitte (-166,54) Groesse 52x119
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_-2_0/EuroBld_-2_0_26  [MeshInstance3D] Mitte (-167,62) Groesse 75x123
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-2_-1/EuroBld_-2_-1_0  [MeshInstance3D] Mitte (-192,-45) Groesse 53x82
+von aussen 100 %  (Strahl 58 / Kugel 58 von 58)  District_-2_-1/EuroBld_-2_-1_3  [MeshInstance3D] Mitte (-181,-63) Groesse 73x116
+von aussen 100 %  (Strahl 68 / Kugel 68 von 68)  District_-2_-1/EuroBld_-2_-1_10  [MeshInstance3D] Mitte (-175,-70) Groesse 75x120
+von aussen 100 %  (Strahl 118 / Kugel 118 von 118)  District_-2_-1/EuroBld_-2_-1_13  [MeshInstance3D] Mitte (-178,-68) Groesse 79x123
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_-2_-1/EuroBld_-2_-1_14  [MeshInstance3D] Mitte (-181,-66) Groesse 71x121
+von aussen 100 %  (Strahl 48 / Kugel 48 von 48)  District_-2_-1/EuroBld_-2_-1_16  [MeshInstance3D] Mitte (-186,-56) Groesse 67x100
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-2_-1/EuroBld_-2_-1_17  [MeshInstance3D] Mitte (-188,-48) Groesse 59x84
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_-2_-1/EuroBld_-2_-1_24  [MeshInstance3D] Mitte (-195,-68) Groesse 46x36
+von aussen 100 %  (Strahl 84 / Kugel 84 von 84)  District_-2_-1/EuroBld_-2_-1_25  [MeshInstance3D] Mitte (-195,-87) Groesse 43x75
+von aussen 100 %  (Strahl 48 / Kugel 48 von 48)  District_-2_-1/EuroBld_-2_-1_26  [MeshInstance3D] Mitte (-173,-81) Groesse 78x100
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_-2_-1/EuroBld_-2_-1_29  [MeshInstance3D] Mitte (-157,-97) Groesse 47x68
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_-2_-1/EuroBld_-2_-1_33  [MeshInstance3D] Mitte (-156,-106) Groesse 24x31
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_-2_-2/EuroBld_-2_-2_2  [MeshInstance3D] Mitte (-174,-144) Groesse 30x32
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_-1_0/EuroBld_-1_0_4  [MeshInstance3D] Mitte (-72,25) Groesse 105x27
+von aussen 100 %  (Strahl 96 / Kugel 96 von 96)  District_-1_0/EuroBld_-1_0_9  [MeshInstance3D] Mitte (-73,53) Groesse 106x118
+von aussen 100 %  (Strahl 46 / Kugel 46 von 46)  District_-1_0/EuroBld_-1_0_11  [MeshInstance3D] Mitte (-73,54) Groesse 106x117
+von aussen 100 %  (Strahl 38 / Kugel 38 von 38)  District_-1_0/EuroBld_-1_0_14  [MeshInstance3D] Mitte (-73,54) Groesse 106x120
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_-1_0/EuroBld_-1_0_19  [MeshInstance3D] Mitte (-74,19) Groesse 67x50
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_-1_0/EuroBld_-1_0_20  [MeshInstance3D] Mitte (-57,20) Groesse 54x49
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_-1_0/EuroBld_-1_0_23  [MeshInstance3D] Mitte (-68,68) Groesse 84x94
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_-1_0/EuroBld_-1_0_26  [MeshInstance3D] Mitte (-67,35) Groesse 54x27
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_-1_0/EuroBld_-1_0_29  [MeshInstance3D] Mitte (-80,41) Groesse 58x25
+von aussen 100 %  (Strahl 62 / Kugel 62 von 62)  District_-1_0/EuroBld_-1_0_31  [MeshInstance3D] Mitte (-86,41) Groesse 79x42
+von aussen 100 %  (Strahl 42 / Kugel 42 von 42)  District_-1_0/EuroBld_-1_0_32  [MeshInstance3D] Mitte (-78,36) Groesse 38x43
+von aussen 100 %  (Strahl 32 / Kugel 32 von 32)  District_-1_0/EuroBld_-1_0_34  [MeshInstance3D] Mitte (-92,18) Groesse 68x34
+von aussen 100 %  (Strahl 56 / Kugel 56 von 56)  District_0_-1/EuroBld_0_-1_0  [MeshInstance3D] Mitte (73,-67) Groesse 109x109
+von aussen 100 %  (Strahl 7 / Kugel 7 von 7)  District_0_-1/EuroBld_0_-1_1  [MeshInstance3D] Mitte (80,-67) Groesse 124x144
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_0_-1/EuroBld_0_-1_2  [MeshInstance3D] Mitte (59,-38) Groesse 81x28
+von aussen 100 %  (Strahl 10 / Kugel 10 von 10)  District_0_-1/EuroBld_0_-1_4  [MeshInstance3D] Mitte (67,-25) Groesse 95x40
+von aussen 100 %  (Strahl 64 / Kugel 64 von 64)  District_0_-1/EuroBld_0_-1_9  [MeshInstance3D] Mitte (79,-70) Groesse 119x136
+von aussen 100 %  (Strahl 62 / Kugel 62 von 62)  District_0_-1/EuroBld_0_-1_14  [MeshInstance3D] Mitte (79,-61) Groesse 118x120
+von aussen 100 %  (Strahl 106 / Kugel 106 von 106)  District_0_-1/EuroBld_0_-1_17  [MeshInstance3D] Mitte (80,-67) Groesse 121x141
+von aussen 100 %  (Strahl 56 / Kugel 56 von 56)  District_0_-1/EuroBld_0_-1_19  [MeshInstance3D] Mitte (88,-67) Groesse 107x143
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_0_-1/EuroBld_0_-1_20  [MeshInstance3D] Mitte (69,-30) Groesse 60x27
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_0_-1/EuroBld_0_-1_24  [MeshInstance3D] Mitte (77,-23) Groesse 56x48
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  AutobahnRing/NeonAusleger_136_0  [MeshInstance3D] Mitte (250,314) Groesse 22x1
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  AutobahnRing/NeonAusleger_4999_0  [MeshInstance3D] Mitte (-274,452) Groesse 22x1
+von aussen 100 %  (Strahl 30 / Kugel 20 von 30)  AutobahnRing/BetonViadukteWaende  [MeshInstance3D] Mitte (-0,1286) Groesse 1430x2220
+von aussen 100 %  (Strahl 75 / Kugel 0 von 75)  AutobahnRing/Leitplanken  [MeshInstance3D] Mitte (2,1298) Groesse 1465x2196
+von aussen 100 %  (Strahl 70 / Kugel 58 von 70)  AutobahnRing/NeonTunnel  [MeshInstance3D] Mitte (-8,1051) Groesse 960x444
+von aussen 100 %  (Strahl 105 / Kugel 105 von 105)  BaseRoom/BaseRoom_Array_0  [MeshInstance3D] Mitte (70,1666) Groesse 37x38
+von aussen 100 %  (Strahl 76 / Kugel 76 von 76)  BaseRoom/BaseRoom_Interior Baked_0  [MeshInstance3D] Mitte (73,1667) Groesse 31x27
+von aussen 100 %  (Strahl 58 / Kugel 58 von 58)  BaseRoom/BaseRoom_DJSet Baked_0  [MeshInstance3D] Mitte (70,1666) Groesse 37x38
+von aussen 100 %  (Strahl 89 / Kugel 89 von 89)  BaseRoom/BaseRoom_neon_0  [MeshInstance3D] Mitte (70,1666) Groesse 37x38
+von aussen 100 %  (Strahl 105 / Kugel 105 von 105)  BaseRoom/BaseRoom_Tile_0  [MeshInstance3D] Mitte (73,1666) Groesse 31x37
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  BaseRoom/BaseRoom_Glass_0  [MeshInstance3D] Mitte (73,1666) Groesse 22x24
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  LandstrasseUndStadt/LandUndStadtDeko_9  [MeshInstance3D] Mitte (0,1430) Groesse 24x220
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_0_0/EuroBld_0_0_0  [MeshInstance3D] Mitte (39,21) Groesse 21x28
+von aussen 100 %  (Strahl 44 / Kugel 44 von 44)  District_0_0/EuroBld_0_0_3  [MeshInstance3D] Mitte (56,69) Groesse 99x144
+von aussen 100 %  (Strahl 28 / Kugel 28 von 28)  District_0_0/EuroBld_0_0_14  [MeshInstance3D] Mitte (56,74) Groesse 98x130
+von aussen 100 %  (Strahl 38 / Kugel 38 von 38)  District_0_0/EuroBld_0_0_16  [MeshInstance3D] Mitte (56,69) Groesse 97x143
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_0_0/EuroBld_0_0_21  [MeshInstance3D] Mitte (65,105) Groesse 83x71
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_0_0/EuroBld_0_0_22  [MeshInstance3D] Mitte (50,104) Groesse 53x69
+von aussen 100 %  (Strahl 32 / Kugel 32 von 32)  District_0_0/EuroBld_0_0_25  [MeshInstance3D] Mitte (52,46) Groesse 92x98
+von aussen 100 %  (Strahl 62 / Kugel 62 von 62)  District_0_0/EuroBld_0_0_34  [MeshInstance3D] Mitte (53,60) Groesse 92x51
+von aussen 100 %  (Strahl 48 / Kugel 48 von 48)  District_-1_0/EuroBld_-1_0_0  [MeshInstance3D] Mitte (-58,26) Groesse 79x64
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_-1_0/EuroBld_-1_0_1  [MeshInstance3D] Mitte (-72,54) Groesse 108x121
+von aussen 100 %  (Strahl 48 / Kugel 48 von 48)  District_-1_-2/EuroBld_-1_-2_9  [MeshInstance3D] Mitte (-65,-166) Groesse 127x56
+von aussen 100 %  (Strahl 77 / Kugel 77 von 77)  District_-1_-2/EuroBld_-1_-2_10  [MeshInstance3D] Mitte (-87,-161) Groesse 49x47
+von aussen 100 %  (Strahl 28 / Kugel 28 von 28)  District_-1_-2/EuroBld_-1_-2_16  [MeshInstance3D] Mitte (-64,-162) Groesse 126x47
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-1_-2/EuroBld_-1_-2_18  [MeshInstance3D] Mitte (-67,-168) Groesse 135x56
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-1_-2/EuroBld_-1_-2_24  [MeshInstance3D] Mitte (-81,-164) Groesse 47x51
+von aussen 100 %  (Strahl 64 / Kugel 64 von 64)  District_1_-1/EuroBld_1_-1_0  [MeshInstance3D] Mitte (169,-83) Groesse 79x93
+von aussen 100 %  (Strahl 42 / Kugel 42 von 42)  District_1_-1/EuroBld_1_-1_9  [MeshInstance3D] Mitte (165,-63) Groesse 70x131
+von aussen 100 %  (Strahl 80 / Kugel 80 von 80)  District_1_-1/EuroBld_1_-1_10  [MeshInstance3D] Mitte (167,-63) Groesse 75x132
+von aussen 100 %  (Strahl 56 / Kugel 56 von 56)  District_1_-1/EuroBld_1_-1_13  [MeshInstance3D] Mitte (170,-63) Groesse 72x129
+von aussen 100 %  (Strahl 46 / Kugel 46 von 46)  District_1_-1/EuroBld_1_-1_17  [MeshInstance3D] Mitte (167,-63) Groesse 73x129
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_1_-1/EuroBld_1_-1_24  [MeshInstance3D] Mitte (174,-83) Groesse 68x93
+von aussen 100 %  (Strahl 12 / Kugel 12 von 12)  District_1_-1/EuroBld_1_-1_26  [MeshInstance3D] Mitte (183,-95) Groesse 50x26
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_1_-1/EuroBld_1_-1_27  [MeshInstance3D] Mitte (178,-74) Groesse 55x43
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_1_0/EuroBld_1_0_0  [MeshInstance3D] Mitte (168,80) Groesse 59x106
+von aussen 100 %  (Strahl 30 / Kugel 30 von 30)  District_1_0/EuroBld_1_0_6  [MeshInstance3D] Mitte (170,65) Groesse 51x120
+von aussen 100 %  (Strahl 57 / Kugel 57 von 57)  District_1_0/EuroBld_1_0_7  [MeshInstance3D] Mitte (168,64) Groesse 56x129
+von aussen 100 %  (Strahl 40 / Kugel 40 von 40)  District_1_0/EuroBld_1_0_14  [MeshInstance3D] Mitte (168,61) Groesse 55x121
+von aussen 100 %  (Strahl 83 / Kugel 83 von 83)  District_1_0/EuroBld_1_0_23  [MeshInstance3D] Mitte (163,72) Groesse 21x120
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_1_0/EuroBld_1_0_25  [MeshInstance3D] Mitte (156,32) Groesse 16x65
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_1_0/EuroBld_1_0_31  [MeshInstance3D] Mitte (154,64) Groesse 20x51
+von aussen 100 %  (Strahl 32 / Kugel 32 von 32)  District_0_1/EuroBld_0_1_0  [MeshInstance3D] Mitte (72,158) Groesse 97x43
+von aussen 100 %  (Strahl 7 / Kugel 7 von 7)  District_0_1/EuroBld_0_1_1  [MeshInstance3D] Mitte (72,157) Groesse 97x53
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_0_-1/EuroBld_0_-1_25  [MeshInstance3D] Mitte (94,-55) Groesse 90x90
+von aussen 100 %  (Strahl 67 / Kugel 67 von 67)  District_0_-1/EuroBld_0_-1_26  [MeshInstance3D] Mitte (85,-52) Groesse 72x95
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_0_-1/EuroBld_0_-1_28  [MeshInstance3D] Mitte (92,-27) Groesse 70x56
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_0_-1/EuroBld_0_-1_29  [MeshInstance3D] Mitte (92,-27) Groesse 68x36
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_0_-1/EuroBld_0_-1_32  [MeshInstance3D] Mitte (105,-27) Groesse 67x27
+von aussen 100 %  (Strahl 64 / Kugel 64 von 64)  District_-1_-1/EuroBld_-1_-1_0  [MeshInstance3D] Mitte (-44,-71) Groesse 79x135
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_-1_-1/EuroBld_-1_-1_2  [MeshInstance3D] Mitte (-85,-71) Groesse 102x136
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_-1_-1/EuroBld_-1_-1_4  [MeshInstance3D] Mitte (-54,-38) Groesse 39x52
+von aussen 100 %  (Strahl 64 / Kugel 64 von 64)  District_-1_-1/EuroBld_-1_-1_9  [MeshInstance3D] Mitte (-71,-71) Groesse 126x132
+von aussen 100 %  (Strahl 44 / Kugel 44 von 44)  District_-1_-1/EuroBld_-1_-1_10  [MeshInstance3D] Mitte (-51,-65) Groesse 69x121
+von aussen 100 %  (Strahl 112 / Kugel 112 von 112)  District_-1_-1/EuroBld_-1_-1_13  [MeshInstance3D] Mitte (-70,-72) Groesse 131x134
+von aussen 100 %  (Strahl 44 / Kugel 44 von 44)  District_-1_-1/EuroBld_-1_-1_16  [MeshInstance3D] Mitte (-69,-76) Groesse 129x126
+von aussen 100 %  (Strahl 50 / Kugel 50 von 50)  District_-1_-1/EuroBld_-1_-1_17  [MeshInstance3D] Mitte (-72,-72) Groesse 128x128
+von aussen 100 %  (Strahl 32 / Kugel 32 von 32)  District_-1_-1/EuroBld_-1_-1_19  [MeshInstance3D] Mitte (-83,-76) Groesse 106x126
+von aussen 100 %  (Strahl 6 / Kugel 6 von 6)  District_-1_-1/EuroBld_-1_-1_21  [MeshInstance3D] Mitte (-59,-77) Groesse 25x113
+von aussen 100 %  (Strahl 52 / Kugel 52 von 52)  District_-1_-1/EuroBld_-1_-1_28  [MeshInstance3D] Mitte (-70,-78) Groesse 131x121
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_-1_-1/EuroBld_-1_-1_29  [MeshInstance3D] Mitte (-45,-70) Groesse 82x112
+von aussen 100 %  (Strahl 8 / Kugel 8 von 8)  District_-1_-1/EuroBld_-1_-1_34  [MeshInstance3D] Mitte (-101,-78) Groesse 67x122
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-1_-1/EuroBld_-1_-1_35  [MeshInstance3D] Mitte (-84,-75) Groesse 102x123
+von aussen 100 %  (Strahl 24 / Kugel 24 von 24)  District_-1_-2/EuroBld_-1_-2_0  [MeshInstance3D] Mitte (-91,-159) Groesse 57x55
+von aussen 100 %  (Strahl 7 / Kugel 7 von 7)  District_-1_-2/EuroBld_-1_-2_1  [MeshInstance3D] Mitte (-67,-163) Groesse 136x65
+von aussen 100 %  (Strahl 16 / Kugel 16 von 16)  District_-1_-2/EuroBld_-1_-2_2  [MeshInstance3D] Mitte (-83,-163) Groesse 42x52
+von aussen 100 %  (Strahl 19 / Kugel 19 von 19)  District_-1_-2/EuroBld_-1_-2_3  [MeshInstance3D] Mitte (-67,-164) Groesse 135x54
+
+=== C) Laternen gesamt: 75, davon auf der Fahrbahn: 0 ===

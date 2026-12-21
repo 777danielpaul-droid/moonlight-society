@@ -45,28 +45,72 @@ static func record_interaction(
 	return rec
 
 
-static func get_relationship_label(npc_id: String) -> String:
-	var rec := get_record(npc_id)
-	var met: int = int(rec.get("met", 0))
-	var trust: int = int(rec.get("trust", 0))
-	var riv: int = int(rec.get("rivalry", 0))
+## Society-Autoload (Geruechte-/Ruf-System). Null, wenn die Simulation nicht laeuft (z. B. in Werkzeug-Skripten).
+static func _society() -> SocietySim:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		return (loop as SceneTree).root.get_node_or_null("Society") as SocietySim
+	return null
+
+
+## Haltung des NPCs gegenueber dem Spieler: direkte Beziehung (trust) + was er ueber den Spieler gehoert und gesehen
+## hat. Leeres Dictionary, wenn die Society nicht laeuft. Siehe GossipSystem.stance_for().
+static func social_stance(npc_id: String) -> Dictionary:
+	var soc := _society()
+	if soc == null:
+		return {}
+	return soc.social_stance(npc_id, float(get_record(npc_id).get("trust", 0)))
+
+
+## Rang der Haltung: <= 0 freundlich/neutral, 1 unfreundlich, 2 meidet, 3 lehnt ab, 4 feindselig.
+static func stance_rank(npc_id: String) -> int:
+	var st := social_stance(npc_id)
+	return 0 if st.is_empty() else int(st["rank"])
+
+
+## Bezeichnung aus direkter Beziehung und sozialer Haltung (rein, ohne Spielzustand - gut testbar).
+static func label_from(met: int, trust: int, riv: int, stage: String) -> String:
 	if riv >= 55:
 		return "Erzrivale"
 	if riv >= 25:
 		return "Rivale"
+	match stage:
+		"hostile":
+			return "Feindselig"
+		"rejecting":
+			return "Ablehnend"
+		"avoiding":
+			return "Misstrauisch"
+		"unfriendly":
+			return "Reserviert"
+	var base := "Fremder"
 	if trust >= 55:
-		return "Enger Freund"
-	if trust >= 25:
-		return "Freund"
-	if trust <= -25:
-		return "Misstrauisch"
-	if met >= 2 or trust >= 10:
-		return "Bekannter"
-	return "Fremder"
+		base = "Enger Freund"
+	elif trust >= 25:
+		base = "Freund"
+	elif trust <= -25:
+		base = "Misstrauisch"
+	elif met >= 2 or trust >= 10:
+		base = "Bekannter"
+	if (stage == "fond" or stage == "admiring") and (base == "Fremder" or base == "Bekannter"):
+		return "Wohlgesonnen"
+	return base
 
 
+static func get_relationship_label(npc_id: String) -> String:
+	var rec := get_record(npc_id)
+	var st := social_stance(npc_id)
+	return label_from(int(rec.get("met", 0)), int(rec.get("trust", 0)), int(rec.get("rivalry", 0)),
+		"neutral" if st.is_empty() else str(st["stage"]))
+
+
+## Rabatt in der Werkstatt: wer bei Tarik einen guten Ruf hat, zahlt weniger; wer ihn verprellt hat, zahlt vollen Preis.
 static func get_mechanic_discount() -> float:
-	# Helping Tarik or building trust with mechanics grants up to 35% off workshop repairs!
 	var rec := get_record("tarik_mechanic")
 	var trust: int = int(rec.get("trust", 0))
+	var st := social_stance("tarik_mechanic")
+	if not st.is_empty():
+		if int(st["rank"]) >= 3:
+			return 0.0
+		trust = int(round(float(st["score"])))
 	return clampf(float(maxi(0, trust)) * 0.005, 0.0, 0.35)

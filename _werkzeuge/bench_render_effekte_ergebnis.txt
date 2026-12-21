@@ -1,0 +1,11 @@
+=== Render-Profil Teil 2, robust (V-Sync aus, Tageszeit 22:00 eingefroren) ===
+Lichter: 178, davon Punkt-/Spotlichter: 176, davon vom Licht-Budget gesteuert: 47
+
+Test | Grundlinie (2x) | Test (2x) | Differenz | GPU-Differenz | Streuung innerhalb Paar
+SSIL (indirektes Licht) aus                      |  18.83 ms |  17.31 ms |  -1.52 ms ( -8.1 %) |  -1.57 ms | +-2.09 ms
+Volumetrischer Nebel aus                         |  17.23 ms |  16.86 ms |  -0.38 ms ( -2.2 %) |  -0.56 ms | +-0.46 ms
+SSR (Spiegelungen) aus                           |  19.64 ms |  18.36 ms |  -1.27 ms ( -6.5 %) |  -1.27 ms | +-1.29 ms
+SSIL + Volumetrik + SSR zusammen aus             |  18.26 ms |  17.15 ms |  -1.10 ms ( -6.1 %) |  -1.47 ms | +-1.97 ms
+
+Ein Ergebnis ist nur belastbar, wenn die Differenz deutlich groesser ist als die Streuung innerhalb des Paars.
+Ziel fuer stabile 60 FPS: unter 16,7 ms pro Frame.

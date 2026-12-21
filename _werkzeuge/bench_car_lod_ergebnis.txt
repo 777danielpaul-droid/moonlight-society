@@ -1,0 +1,12 @@
+=== Auto-Profil (V-Sync aus, 22:00 eingefroren, AUTO aus, Aufloesung 0.85) ===
+4 Autos: 428 Meshes (107 pro Auto), 428 Oberflaechen, davon Kleinteile (< 0.45 m): 116, mit Schatten: 372, transparente Oberflaechen: 4, Lichter: 12
+Massnahme | Grundlinie | mit Massnahme | Ersparnis ...
+
+Massnahme | Grundlinie | mit Massnahme | Ersparnis | GPU-Ersparnis | Streuung | Draw-Calls gespart
+Kleinteile werfen keinen Schatten        |  18.77 ms |  17.15 ms |  +1.62 ms |  +1.60 ms | +-4.55 |   200
+Kleinteile ausgeblendet                  |  18.71 ms |  20.34 ms |  -1.63 ms |  -1.63 ms | +-1.77 | -1388
+Auto wirft gar keinen Schatten           |  18.53 ms |  18.55 ms |  -0.03 ms |  -0.05 ms | +-4.03 |   551
+Lichter der Autos aus                    |  18.63 ms |  18.48 ms |  +0.15 ms |  +0.15 ms | +-3.28 |  -559
+Autos komplett ausgeblendet (Referenz)   |  18.30 ms |  18.74 ms |  -0.44 ms |  -0.44 ms | +-1.26 |   773
+
+Ersparnis gilt fuer 4 Autos zusammen. Belastbar ist nur, was deutlich ueber der Streuung liegt.

@@ -22,14 +22,14 @@ const GROUPS: Array[Dictionary] = [
 		"members": ["tarik_mechanic", "rico_drifter"],
 		"cars": [
 			{"owner": "tarik_mechanic", "car": "bmw_m4_redeyes", "paint": "midnight_blue", "riders": ["tarik_mechanic"]},
-			{"owner": "rico_drifter", "car": "gtr_r35_midnight", "paint": "dark_purple_metallic", "riders": ["rico_drifter"]},
+			{"owner": "rico_drifter", "car": "bmw_m4_redeyes", "paint": "dark_purple_metallic", "riders": ["rico_drifter"]},
 		],
 	},
 	{
 		"id": "jungs_racer", "label": "Die Racer", "kind": "boys",
 		"members": ["kenji_racer", "mika_courier"],
 		"cars": [
-			{"owner": "kenji_racer", "car": "gtr_r35_midnight", "paint": "blood_crimson", "riders": ["kenji_racer"]},
+			{"owner": "kenji_racer", "car": "bmw_m4_redeyes", "paint": "blood_crimson", "riders": ["kenji_racer"]},
 			{"owner": "mika_courier", "car": "peugeot_106_rallye", "paint": "electric_cyan", "riders": ["mika_courier"]},
 		],
 	},
@@ -45,8 +45,8 @@ const GROUPS: Array[Dictionary] = [
 		"id": "jungs_altherren", "label": "Die Stammtisch-Runde", "kind": "boys",
 		"members": ["stefan_business", "brenner_police", "heinrich_local"],
 		"cars": [
-			{"owner": "stefan_business", "car": "gtr_r35_midnight", "paint": "stealth_black", "riders": ["stefan_business", "heinrich_local"]},
-			{"owner": "brenner_police", "car": "bmw_m4_redeyes", "paint": "midnight_blue", "riders": ["brenner_police"]},
+			{"owner": "stefan_business", "car": "bmw_m4_redeyes", "paint": "stealth_black", "riders": ["stefan_business", "heinrich_local"]},
+			{"owner": "brenner_police", "car": "peugeot_106_rallye", "paint": "midnight_blue", "riders": ["brenner_police"]},
 		],
 	},
 ]

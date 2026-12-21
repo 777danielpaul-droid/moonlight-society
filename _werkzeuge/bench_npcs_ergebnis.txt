@@ -1,0 +1,18 @@
+=== NPC-Skalierungstest mit Fenster (Hauptszene, 8 NPCs schon vorhanden) ===
+Zusatz | gesamt | Frame avg | FPS | p99 | Draw-Calls | VRAM MB
+   0 |    8 |  23.63 ms |  42.3 |  24.96 ms |   2549 |   2125
+       (davon im Kamerabild: 0 von 0 Zusatz-NPCs)
+   8 |   16 |  19.85 ms |  50.4 |  21.11 ms |   2379 |   2381
+       (davon im Kamerabild: 5 von 8 Zusatz-NPCs)
+  16 |   24 |  22.37 ms |  44.7 |  23.10 ms |   3103 |   2414
+       (davon im Kamerabild: 5 von 16 Zusatz-NPCs)
+  32 |   40 |  23.68 ms |  42.2 |  25.53 ms |   4008 |   2542
+       (davon im Kamerabild: 5 von 32 Zusatz-NPCs)
+  64 |   72 |  22.30 ms |  44.8 |  25.39 ms |   3459 |   2558
+       (davon im Kamerabild: 10 von 64 Zusatz-NPCs)
+
+Mehrkosten bei +8 NPCs: -3.78 ms gesamt, im Schnitt -0.47 ms pro NPC
+Mehrkosten bei +16 NPCs: -1.26 ms gesamt, im Schnitt -0.08 ms pro NPC
+Mehrkosten bei +32 NPCs: +0.05 ms gesamt, im Schnitt 0.00 ms pro NPC
+Mehrkosten bei +64 NPCs: -1.33 ms gesamt, im Schnitt -0.02 ms pro NPC
+Hinweis: NPCs stehen im Sichtfeld vor der Kamera (ungünstigster Fall). Echte Szenen haben auch verdeckte und ferne NPCs.

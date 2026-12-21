@@ -11,6 +11,8 @@ extends Node3D
 ## - MultiMesh wrought-iron lanterns, bistro string lights, multi-canopy trees, cypresses & hedges
 ## - 3 zero-runtime-cost UPDATE_ONCE ReflectionProbes + SSR for silky reflections on Mac M4!
 
+const StreetLanternsScript = preload("res://scripts/world/street_lanterns.gd")
+
 var road_segments: Array[Dictionary] = []
 var gas_stations: Array[Vector3] = []
 var repair_workshops: Array[Dictionary] = []
@@ -332,6 +334,14 @@ func is_point_on_road_or_plaza(p: Vector2, margin: float = 0.0) -> bool:
 	return false
 
 
+func _is_on_road_segment(p: Vector2, margin: float = 0.0) -> bool:
+	for seg in road_segments:
+		var hw: float = float(seg["width"]) * 0.5 + margin
+		if _point_to_segment_dist(p, seg["start"], seg["end"]) < hw:
+			return true
+	return false
+
+
 func is_box_clear_of_roads(center_xz: Vector2, half_w: float, half_d: float, yaw: float, margin: float = 0.85) -> bool:
 	# Exact oriented 5-point (4 corners + center + midpoints) road check -> tight, zero-intrusion European streetscapes!
 	var c := cos(yaw)
@@ -397,6 +407,9 @@ func _build_valley_ground() -> void:
 	col.position = Vector3(0.0, -0.5, 0.0)
 	ground.add_child(col)
 
+	# Mit gebackenem Landschafts-Ring zeichnet Terrain3D den Boden (Kollision bleibt hier).
+	if TerrainRing.available():
+		return
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1400.0, 1400.0)
@@ -406,6 +419,9 @@ func _build_valley_ground() -> void:
 
 
 func _build_surrounding_alpine_hills() -> void:
+	# Ersetzt durch den Terrain3D-Landschafts-Ring (TerrainRing), sobald dessen Daten gebacken sind.
+	if TerrainRing.available():
+		return
 	# Sculpted Ridged Alpine Mountain Range ringing the valley horizon — mathematically carved
 	# strictly clear of ALL roads, elevated Panoramastrasse bridge, plazas, chapel & townhouses!
 	var hills := Node3D.new()
@@ -664,7 +680,6 @@ func _build_cobblestone_plazas() -> void:
 	var cobble_mat := MaterialLibrary.get_cobblestone_material(Vector3(28.0, 28.0, 1.0))
 	var sidewalk_mat := MaterialLibrary.get_granite_sidewalk_material()
 	var stone_mat := MaterialLibrary.get_euro_stone_material(Color(0.68, 0.66, 0.62))
-	var hedge_mat := MaterialLibrary.get_foliage_material(0)
 
 	for pl in _plazas:
 		var c2: Vector2 = pl["center"]
@@ -712,30 +727,25 @@ func _build_cobblestone_plazas() -> void:
 		disk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		plazas_root.add_child(disk)
 
-		# Central decorative roundabout island (Fountain on Marktplatz, Cypress/Flower/Lantern Garden on others!)
+		# Central decorative roundabout island (Fountain on Marktplatz, Statue Garden on others!)
 		if bool(pl["fountain"]):
-			EuroTownArchitecture.build_marktplatz_fountain(plazas_root, c3)
+			# Hollow Knight replaces the old fountain entirely and stands in its pool.
+			StatuePlacer.build_fountain_statue(plazas_root, c3)
 		elif ir > 1.0:
-			var isl := Node3D.new()
-			isl.position = c3
-			plazas_root.add_child(isl)
+			# Flat island platform under the statue.
 			var b := MeshBatcher.new()
-			b.add_cylinder(stone_mat, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.22, 0.0)), ir, ir - 0.15, 0.44, 20, true)
-			b.add_cylinder(hedge_mat, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.56, 0.0)), ir - 0.85, ir - 1.15, 0.42, 18, true)
-			b.add_cylinder(MaterialLibrary.get_flower_material(int(absf(c2.x)) % 4), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.82, 0.0)), ir - 1.75, ir - 2.05, 0.24, 16, true)
-			b.add_cylinder(stone_mat, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.35, 0.0)), 1.05, 0.80, 1.4, 12, true)
-			b.commit_to_node(isl, "RoundaboutIsland", true, 260.0)
+			b.add_cylinder(stone_mat, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 0.22, 0.0)), ir, ir - 0.15, 0.44, 20, true)
+			b.commit_to_node(plazas_root, "RoundaboutIsland", true, 260.0)
 
-			# Central realistic alpine cypress on each roundabout island!
-			_tree_species_xfs[3].append(Transform3D(Basis(Vector3.UP, c2.x * 0.17).scaled(Vector3(1.05, 1.12, 1.05)), c3 + Vector3(0.0, 0.72, 0.0)))
-			_lantern_light_positions.append(c3 + Vector3(0.0, 5.4, 0.0))
+			StatuePlacer.place(plazas_root, StatuePlacer.next_model(), c3 + Vector3(0.0, 0.44, 0.0), 0.0, false)
+			StatuePlacer.add_island_ring(plazas_root, c3, ir - 0.2)
 
 			var sb := StaticBody3D.new()
-			sb.position = c3 + Vector3(0.0, 0.9, 0.0)
+			sb.position = c3 + Vector3(0.0, 0.22, 0.0)
 			var col := CollisionShape3D.new()
 			var cs := CylinderShape3D.new()
 			cs.radius = ir - 0.2
-			cs.height = 1.8
+			cs.height = 0.44
 			col.shape = cs
 			plazas_root.add_child(sb)
 			sb.add_child(col)
@@ -930,16 +940,16 @@ func _build_hillside_panorama_pass() -> void:
 				for side_v in [-1.0, 1.0]:
 					var side: float = float(side_v)
 					var ppos: Vector3 = mid + right * (side * (half_w + 0.36)) + up_3d * 0.42
-					wall_batch.add_box(stone_mat, Transform3D(sloped_basis, ppos), Vector3(0.56, 0.92, seg_l), 0.35)
+					wall_batch.add_solid_box(stone_mat, Transform3D(sloped_basis, ppos), Vector3(0.56, 0.92, seg_l), 0.35)
 			# Solid vertical stone retaining masonry strictly BELOW min_y - 0.30 (0% chance of poking through road!)
 			if min_y > 0.65:
 				var wall_h := min_y - 0.25
-				wall_batch.add_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, wall_h * 0.5, mid.z)), Vector3(half_w * 2.02, wall_h, prev_pt.distance_to(pt) + 0.55), 0.22)
+				wall_batch.add_solid_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, wall_h * 0.5, mid.z)), Vector3(half_w * 2.02, wall_h, prev_pt.distance_to(pt) + 0.55), 0.22)
 				if si % 4 == 0 and min_y > 2.2:
 					for side_v in [-1.0, 1.0]:
 						var side: float = float(side_v)
 						var pil_pos: Vector3 = Vector3(mid.x, wall_h * 0.5, mid.z) + right * (side * (half_w + 0.52))
-						wall_batch.add_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), pil_pos), Vector3(0.75, wall_h + 0.25, 1.25), 0.28)
+						wall_batch.add_solid_box(stone_mat, Transform3D(Basis(Vector3.UP, yaw), pil_pos), Vector3(0.75, wall_h + 0.25, 1.25), 0.28)
 			if si % 5 == 0 and mid.y > 1.5:
 				var lpos := mid - right * (half_w + 0.36) + Vector3(0.0, 0.85, 0.0)
 				_lantern_transforms.append(Transform3D(Basis(Vector3.UP, yaw), lpos))
@@ -968,6 +978,7 @@ func _build_hillside_panorama_pass() -> void:
 	pass_root.add_child(mi)
 
 	wall_batch.commit_to_node(pass_root, "PanoramaStoneWalls", true, 360.0)
+	wall_batch.commit_collision(pass_root, "PanoramaWaendeKollision")   # Bruestungen, Stuetzmauern, Pfeiler sind jetzt fest
 
 	var sb := StaticBody3D.new()
 	sb.name = "PanoramaPassCollider"
@@ -1001,9 +1012,9 @@ func _build_landmarks_and_services() -> void:
 	_reserve_circle(Vector2(-66.0, -90.0), 24.0, "StadttorViadukt")
 	reverb_zones.append({
 		"aabb": viaduct_aabb,
-		"wet": 0.54,
-		"room_size": 0.85,
-		"damping": 0.14,
+		"wet": 0.36,
+		"room_size": 0.78,
+		"damping": 0.24,
 	})
 
 	# 4. 3 Classic European Coachhouse Repair Workshops ("Meisterwerkstätten")!
@@ -1245,6 +1256,17 @@ func _populate_street_lanterns_and_trees() -> void:
 	# Ring Marktplatz promenade with 8 classic wrought-iron lanterns, 6 park benches & 6 chestnut trees!
 	for i in range(8):
 		var a := (TAU * float(i)) / 8.0 + 0.18
+		# Der Ring wird von Strassen gekreuzt: Laterne entlang des Rings verschieben, bis sie neben der Fahrbahn steht.
+		var placed := false
+		for shift in [0.0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.4, -0.4, 0.5, -0.5]:
+			var aa: float = a + float(shift)
+			var cand := Vector2(cos(aa) * 30.8, sin(aa) * 30.8)
+			if not _is_on_road_segment(cand, 0.9):
+				a = aa
+				placed = true
+				break
+		if not placed:
+			continue
 		var p3 := Vector3(cos(a) * 30.8, 0.04, sin(a) * 30.8)
 		_lantern_transforms.append(Transform3D(Basis(Vector3.UP, -a), p3))
 		if i % 2 == 0:
@@ -1286,44 +1308,7 @@ func _commit_instanced_streetlife() -> void:
 	life_root.name = "InstancedTownStreetlife"
 	add_child(life_root)
 
-	# 1. Classic Wrought-Iron European Street Lanterns (2 MultiMesh draw calls for the ENTIRE town!)
-	if not _lantern_transforms.is_empty():
-		var iron := MaterialLibrary.get_wrought_iron_material()
-		var warm_glow := MaterialLibrary.get_warm_lantern_material(4.4)
-
-		var pole_mesh := CylinderMesh.new()
-		pole_mesh.top_radius = 0.08
-		pole_mesh.bottom_radius = 0.16
-		pole_mesh.height = 5.1
-		pole_mesh.radial_segments = 10
-		pole_mesh.material = iron
-
-		var globe_mesh := SphereMesh.new()
-		globe_mesh.radius = 0.28
-		globe_mesh.height = 0.62
-		globe_mesh.radial_segments = 10
-		globe_mesh.rings = 6
-		globe_mesh.material = warm_glow
-
-		var cap_mesh := CylinderMesh.new()
-		cap_mesh.top_radius = 0.04
-		cap_mesh.bottom_radius = 0.38
-		cap_mesh.height = 0.24
-		cap_mesh.radial_segments = 8
-		cap_mesh.material = iron
-
-		var pole_xfs: Array[Transform3D] = []
-		var globe_xfs: Array[Transform3D] = []
-		var cap_xfs: Array[Transform3D] = []
-		for xf in _lantern_transforms:
-			pole_xfs.append(xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.55, 0.0)))
-			globe_xfs.append(xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 5.25, 0.0)))
-			cap_xfs.append(xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 5.62, 0.0)))
-
-		_make_multimesh(life_root, "LanternPoles", pole_mesh, pole_xfs, false, 230.0)
-		_make_multimesh(life_root, "LanternGlobes", globe_mesh, globe_xfs, false, 290.0)
-		_make_multimesh(life_root, "LanternCaps", cap_mesh, cap_xfs, false, 220.0)
-
+	# 1. Classic Wrought-Iron European Street Lanterns (3 MultiMesh draw calls for the ENTIRE town!)
 	# Strategic Warm Golden-Amber Streetlamp OmniLights (bounded + distance_fade for smooth M4 FPS!)
 	var max_lights := mini(_lantern_light_positions.size(), 30)
 	for i in range(max_lights):
@@ -1340,6 +1325,10 @@ func _commit_instanced_streetlife() -> void:
 		life_root.add_child(ol)
 		_lantern_lights.append(ol)
 
+	# Optik + Kollision + Umfahr-Mechanik fuer alle Laternen (siehe street_lanterns.gd)
+	if not _lantern_transforms.is_empty():
+		StreetLanternsScript.build(life_root, _lantern_transforms, _lantern_lights)
+
 	# 2. Photorealistic Multi-Branching European Trees & Layered-Bough Cypresses (4 MultiMesh draw calls total!)
 	var species_names := ["RealisticLindenTrees", "RealisticMapleTrees", "RealisticBeechTrees", "RealisticAlpineCypresses"]
 	for si in range(4):
@@ -1352,6 +1341,20 @@ func _commit_instanced_streetlife() -> void:
 		var tree_mesh := RealisticTreeBuilder.get_tree_mesh(si)
 		# Real dappled alpha-tested leaf shadows on roads, facades & cars!
 		_make_multimesh(life_root, species_names[si], tree_mesh, typed, true, 320.0)
+		if si == 3:
+			# Zypressen standen bisher ohne Stamm-Kollision: man konnte durch die Baeume fahren.
+			var cyp_body := StaticBody3D.new()
+			cyp_body.name = "ZypressenKollision"
+			for tx in typed:
+				var sc3 := tx.basis.get_scale()
+				var cyl := CylinderShape3D.new()
+				cyl.radius = 0.55 * sc3.x
+				cyl.height = 6.0 * sc3.y
+				var ccs := CollisionShape3D.new()
+				ccs.shape = cyl
+				ccs.position = tx.origin + Vector3(0.0, cyl.height * 0.5, 0.0)
+				cyp_body.add_child(ccs)
+			life_root.add_child(cyp_body)
 
 	# 4. Outdoor Cafe Bistro Tables, Chairs, Warm Table Candles & Park Benches (batched cleanly!)
 	if not _bistro_table_positions.is_empty() or not _bench_transforms.is_empty():
@@ -1364,6 +1367,10 @@ func _commit_instanced_streetlife() -> void:
 
 		for bp in _bistro_table_positions:
 			var txf := Transform3D(Basis.IDENTITY, bp)
+			# Kollision: Tisch + zwei Stuehle (Schirmstange ist duenn, bleibt ohne)
+			b.add_collision_box(txf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.42, 0.0)), Vector3(1.05, 0.84, 1.05))
+			for csx in [-0.72, 0.72]:
+				b.add_collision_box(txf * Transform3D(Basis.IDENTITY, Vector3(csx, 0.45, 0.0)), Vector3(0.5, 0.9, 0.5))
 			b.add_cylinder(iron, txf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.38, 0.0)), 0.24, 0.06, 0.76, 8, true)
 			b.add_cylinder(cloth, txf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.78, 0.0)), 0.56, 0.56, 0.06, 12, true)
 			b.add_cylinder(candle, txf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.89, 0.0)), 0.05, 0.05, 0.16, 6, true)
@@ -1377,12 +1384,14 @@ func _commit_instanced_streetlife() -> void:
 			b.add_cylinder(umb, txf * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.48, 0.0)), 1.35, 0.08, 0.42, 10, false)
 
 		for bxf in _bench_transforms:
+			b.add_collision_box(bxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.5, -0.05)), Vector3(1.85, 1.0, 0.55))
 			b.add_box(wood, bxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.46, 0.0)), Vector3(1.85, 0.08, 0.48), 0.5)
 			b.add_box(wood, bxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.84, -0.22)), Vector3(1.85, 0.36, 0.07), 0.5)
 			for sx in [-0.76, 0.76]:
 				b.add_box(iron, bxf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.25, 0.0)), Vector3(0.08, 0.48, 0.46), 0.5)
 
 		b.commit_to_node(life_root, "CafesAndBenches", false, 145.0)
+		b.commit_collision(life_root, "CafesAndBenchesKollision")
 
 	# 5. Real-World Urban Road Infrastructure (Manhole Covers, Curbside Storm Drains & Pedestrian Crosswalks!)
 	_build_urban_road_infrastructure(life_root)

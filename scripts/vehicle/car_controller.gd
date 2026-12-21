@@ -18,6 +18,8 @@ var max_speed_kmh: float = 340.0
 var brake_decel_base: float = 34.0     # m/s^2
 var grip_multiplier: float = 1.0
 var drift_multiplier: float = 1.0
+var agility_mult: float = 1.0          # Lenkreaktion-Faktor (Katalog "base_agility")
+var taper_exp_car: float = 2.6         # Beschleunigungsabfall zur Hoechstgeschwindigkeit (Katalog "taper_exp")
 var nitro_accel_bonus: float = 17.5    # m/s^2 boost surge
 var nitro_speed_bonus_kmh: float = 52.0
 var has_nitro: bool = true
@@ -34,12 +36,28 @@ const WHEEL_OFFSETS: Array[Vector3] = [
 ]
 
 const GEAR_MAX_SPEEDS: Array[float] = [68.0, 114.0, 162.0, 212.0, 264.0, 316.0, 390.0]
+## Drehzahlgrenzen: Serienwert -> Wert mit Motor-Upgrade Stufe 4.
+## Valhalla/Ferrari drehen voll getunt bis 11.000, BMW M4/SVJ bis 10.000 U/min.
+const CAR_REDLINES: Dictionary = {
+	"e_scooter": {"stock": 7000.0, "tuned": 7800.0},
+	"peugeot_106_rallye": {"stock": 6800.0, "tuned": 8000.0},
+	"ferrari_f8_lbwk": {"stock": 9000.0, "tuned": 11000.0},
+	"bmw_m4_redeyes": {"stock": 8200.0, "tuned": 10000.0},
+	"lamborghini_aventador": {"stock": 8500.0, "tuned": 10000.0},
+	"aston_martin_valhalla": {"stock": 9000.0, "tuned": 11000.0},
+	"subaru_wrx_sti": {"stock": 7600.0, "tuned": 8800.0},
+	"huracan_falcon": {"stock": 8500.0, "tuned": 10000.0},
+	"brabus_g700": {"stock": 6400.0, "tuned": 7600.0},
+	"urus_absolut": {"stock": 6800.0, "tuned": 8000.0},
+}
 
 # Public telemetry for HUD, Audio, Effects, Camera
 var speed_kmh: float = 0.0
 var forward_speed: float = 0.0
 var lateral_speed: float = 0.0
 var rpm: float = 1100.0
+var redline_rpm: float = 8450.0
+var engine_blow_rpm: float = 10000.0
 var current_gear: int = 1
 var nitro_amount: float = 100.0
 var nitro_active: bool = false
@@ -60,9 +78,8 @@ var controls_enabled: bool = true
 var car_health: float = 100.0
 var zone_damage: Dictionary = {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0}
 
-# Hochdrehender Performance-Motor: im letzten Gang kein Drehzahlbegrenzer.
-# Ueber 10.000 U/min platzt der Motor -> Wagen muss in der Werkstatt repariert werden.
-const ENGINE_BLOW_RPM: float = 10000.0
+# Hochdrehender Ferrari-Motor: im sechsten Gang kein Drehzahlbegrenzer.
+# Ueber der dynamischen Ueberdrehgrenze (rote Linie + ~1000 U/min) platzt der Motor.
 static var _blown_cars: Dictionary = {}
 var engine_blown: bool = false
 var _is_performance_car: bool = false
@@ -103,6 +120,7 @@ var _spray_emitters: Array[GPUParticles3D] = []
 
 
 func _ready() -> void:
+	add_to_group("vehicle")   # NPCs erkennen so herannahende Fahrzeuge (NPCKnockdown)
 	mass = 1420.0
 	gravity_scale = 1.0
 	linear_damp = 0.0
@@ -160,6 +178,8 @@ func apply_game_state_config() -> void:
 	var base_top: float = float(cat.get("base_top_speed", 340.0))
 	var base_grip: float = float(cat.get("base_grip", 1.0))
 	var base_drift: float = float(cat.get("base_drift", 1.0))
+	agility_mult = float(cat.get("base_agility", 1.0))
+	taper_exp_car = float(cat.get("taper_exp", 2.6))
 	var cid: String = GameState.selected_car_id
 
 	has_nitro = bool(cat.get("has_nitro", true))
@@ -167,12 +187,18 @@ func apply_game_state_config() -> void:
 	_is_performance_car = (cid == "ferrari_f8_lbwk")
 	engine_blown = bool(_blown_cars.get(cid, false))
 
+	# Rote Linie skaliert mit dem Motor-Upgrade (Stufe 1 = Serie, Stufe 4 = voll getunt).
+	var redline_def: Dictionary = CAR_REDLINES.get(cid, {"stock": 8450.0, "tuned": 8450.0})
+	var tune_t := clampf(float(eng_lvl - 1) / 3.0, 0.0, 1.0)
+	redline_rpm = lerpf(float(redline_def["stock"]), float(redline_def["tuned"]), tune_t)
+	engine_blow_rpm = redline_rpm + maxf(1000.0, redline_rpm * 0.06)
+
 	accel_rate_base = 22.0 * base_power * (1.0 + (eng_lvl - 1) * 0.14 + (turbo_lvl - 1) * 0.08)
 	var spd_step_eng := 8.0 if _is_economy_car else 18.0
 	var spd_step_turbo := 6.0 if _is_economy_car else 14.0
 	max_speed_kmh = base_top + (eng_lvl - 1) * spd_step_eng + (turbo_lvl - 1) * spd_step_turbo
 	var base_brake := 16.0 if cid == "e_scooter" else (20.5 if cid == "peugeot_106_rallye" else 34.0)
-	brake_decel_base = base_brake * (1.0 + (brake_lvl - 1) * 0.16)
+	brake_decel_base = base_brake * float(cat.get("base_brake", 1.0)) * (1.0 + (brake_lvl - 1) * 0.16)
 	grip_multiplier = base_grip * (1.0 + (tire_lvl - 1) * 0.10)
 	drift_multiplier = base_drift
 	nitro_accel_bonus = (18.0 * (1.0 + (turbo_lvl - 1) * 0.14)) if has_nitro else 0.0
@@ -188,6 +214,8 @@ func apply_game_state_config() -> void:
 		# 5-Gang-Econobox mit moderater Endgeschwindigkeit (~150 km/h):
 		# spürbar zügiger als vorher, aber weit entfernt von den Supercars.
 		_gear_max_speeds = [38.0, 68.0, 96.0, 124.0, 156.0]
+	elif cid == "aston_martin_valhalla":
+		_gear_max_speeds = [74.0, 126.0, 184.0, 246.0, 312.0, 368.0, 432.0]
 	elif _is_performance_car:
 		# Genau SECHS Gaenge - der sechste hat keinen Drehzahlbegrenzer.
 		_gear_max_speeds = [76.0, 128.0, 184.0, 244.0, 300.0, 380.0]
@@ -678,7 +706,8 @@ func _physics_process(delta: float) -> void:
 		# Longitudinal acceleration, braking, reverse & aerodynamic drag
 		var dmg_power_mult := lerpf(0.76, 1.0, clampf(car_health / 35.0, 0.0, 1.0)) if car_health < 35.0 else 1.0
 		var max_spd_ms := ((max_speed_kmh * lerpf(0.84, 1.0, clampf(car_health / 35.0, 0.0, 1.0))) + (nitro_speed_bonus_kmh if nitro_active else 0.0)) / 3.6
-		var torque_curve := clampf(0.82 + 0.28 * sin(clampf((rpm - 1200.0) / 7200.0, 0.0, 1.0) * PI), 0.78, 1.12)
+		var torque_span := maxf(2600.0, redline_rpm - 1200.0)
+		var torque_curve := clampf(0.82 + 0.28 * sin(clampf((rpm - 1200.0) / torque_span, 0.0, 1.0) * PI), 0.78, 1.12)
 
 		var new_fwd := forward_speed
 		if raw_accel > 0.05:
@@ -686,7 +715,7 @@ func _physics_process(delta: float) -> void:
 				new_fwd = move_toward(new_fwd, 0.0, brake_decel_base * raw_accel * dt)
 				is_braking = true
 			elif new_fwd < max_spd_ms:
-				var taper_exp := 1.25 if _is_economy_car else 2.6
+				var taper_exp := 1.25 if _is_economy_car else taper_exp_car
 				var taper_floor := 0.20 if _is_performance_car else 0.08
 				var top_taper := clampf(1.0 - pow(maxf(0.0, new_fwd) / max_spd_ms, taper_exp), taper_floor, 1.0)
 				new_fwd += accel_rate_base * dmg_power_mult * raw_accel * torque_curve * top_taper * dt
@@ -750,7 +779,7 @@ func _physics_process(delta: float) -> void:
 		# Smooth speed-sensitive steering yaw rate + Throttle-Steering inside active drifts!
 		var speed_steer_factor := clampf(absf(new_fwd) / 6.5, 0.0, 1.0)
 		var dir_sign := 1.0 if new_fwd >= -0.1 else -1.0
-		var max_yaw_rate := lerpf(2.35, 0.96, pow(speed_ratio, 0.65))
+		var max_yaw_rate := lerpf(2.35, 0.96, pow(speed_ratio, 0.65)) * lerpf(1.0, agility_mult, clampf(speed_ratio * 2.0, 0.0, 1.0))
 		var target_yaw := _smooth_steer_input * dir_sign * max_yaw_rate * speed_steer_factor
 
 		if handbrake_active:
@@ -841,27 +870,40 @@ func _update_gearbox_and_rpm(dt: float) -> void:
 		_last_gear = current_gear
 		gear_shifted.emit(current_gear)
 
-	var gear_min := 0.0 if current_gear == 1 else _gear_max_speeds[current_gear - 2] * 0.72
-	var gear_max := _gear_max_speeds[mini(current_gear - 1, _gear_max_speeds.size() - 1)]
-	var ratio := maxf(0.0, (abs_kmh - gear_min) / maxf(10.0, gear_max - gear_min))
-	# Im sechsten Gang des Ferrari gibt es KEINE Drehzahlbegrenzung.
-	if not (_is_performance_car and current_gear == last_gear):
-		ratio = minf(ratio, 1.0)
-	var base_rpm := lerpf(1600.0 if current_gear > 1 else 1050.0, 8450.0, ratio)
-	if _is_performance_car and current_gear == last_gear:
-		# Kurz übersetzter sechster Gang: 300 km/h = 9.000 U/min,
-		# 400 km/h = 9.950 U/min, ab ca. 405 km/h -> ueber 10.000 = Motorschaden.
+	var gidx := mini(current_gear - 1, last_gear - 1)
+	var gear_min := 0.0 if gidx == 0 else _gear_max_speeds[gidx - 1] * 0.72
+	var gear_max := _gear_max_speeds[gidx]
+	var low_rpm := 1050.0 if gidx == 0 else 1600.0
+	var base_rpm := low_rpm
+	if _is_performance_car and gidx == last_gear - 1:
+		# Kurz übersetzter sechster Gang des Ferrari: dreht bis zur roten Linie
+		# (Serie 9.000, voll getunt 11.000 U/min) und laeuft darueber hinaus
+		# langsam in den Ueberdrehbereich -> Motorschaden.
 		var over := maxf(0.0, abs_kmh - gear_min)
+		var stage_t := clampf((redline_rpm - 9000.0) / 2000.0, 0.0, 1.0)
 		if over <= 84.0:
-			base_rpm = 1600.0 + over * (7400.0 / 84.0)
+			base_rpm = 1600.0 + over * ((redline_rpm - 1600.0) / 84.0)
 		else:
-			base_rpm = 9000.0 + (over - 84.0) * 9.5
-	elif throttle_input > 0.1 and abs_kmh < 10.0:
-		base_rpm = maxf(base_rpm, 3600.0)
+			var over_slope := lerpf(9.5, 5.5, stage_t)
+			base_rpm = redline_rpm + (over - 84.0) * over_slope
+	elif gidx < last_gear - 1:
+		# Hochgeschaltet wird bei 92% der Gang-Endgeschwindigkeit; die rote Linie
+		# wird kurz davor (90%) erreicht, damit der Motor vor dem Schalten kurz
+		# voll ausdreht, egal wie hoch das Motor-Upgrade dreht.
+		var shift_speed := gear_max * 0.90
+		var ratio := (abs_kmh - gear_min) / maxf(10.0, shift_speed - gear_min)
+		base_rpm = lerpf(low_rpm, redline_rpm, clampf(ratio, 0.0, 1.0))
+	else:
+		# Letzter Gang: rote Linie bei der effektiven Endgeschwindigkeit.
+		var top_speed := maxf(gear_max, max_speed_kmh)
+		var ratio := (abs_kmh - gear_min) / maxf(10.0, top_speed - gear_min)
+		base_rpm = lerpf(low_rpm, redline_rpm, clampf(ratio, 0.0, 1.0))
+	if throttle_input > 0.1 and abs_kmh < 10.0:
+		base_rpm = maxf(base_rpm, minf(3600.0, redline_rpm * 0.45))
 	if nitro_active and not _is_performance_car:
-		base_rpm = minf(8800.0, base_rpm + 650.0)
+		base_rpm = minf(redline_rpm + 350.0, base_rpm + 650.0)
 	rpm = lerpf(rpm, base_rpm, 1.0 - exp(-11.0 * dt))
-	if _is_performance_car and current_gear == last_gear and rpm >= ENGINE_BLOW_RPM:
+	if _is_performance_car and gidx == last_gear - 1 and rpm >= engine_blow_rpm:
 		_blow_engine()
 
 
@@ -943,7 +985,8 @@ func _update_visuals_and_smoke(dt: float, accel: float, brake: float, steer: flo
 			current_gear,
 			forward_speed,
 			nitro_amount,
-			nitro_active
+			nitro_active,
+			redline_rpm
 		)
 
 	var emit_smoke := grounded_wheels >= 2 and (slip_intensity > 0.18 or handbrake_active) and speed_kmh > 14.0

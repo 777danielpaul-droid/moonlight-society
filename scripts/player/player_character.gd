@@ -67,7 +67,7 @@ var _bone_r_foot: int = -1
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | NPCKnockdown.NPC_LAYER   # NPCs liegen auf eigener Schicht, man laeuft trotzdem nicht durch sie
 
 	_collider = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()

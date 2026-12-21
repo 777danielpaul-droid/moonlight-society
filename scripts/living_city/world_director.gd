@@ -21,7 +21,10 @@ var player_car: CarController
 var player_character: PlayerCharacter
 var interaction_ui: NPCInteractionUI
 
-var _citizens: Array[Dictionary] = [] # [{def, schedule, actor: LivingNPCActor}]
+var _citizens: Array[Dictionary] = [] # [{def, schedule, actor: LivingNPCActor, leaving: LivingNPCActor}]
+## Anreise/Abreise: NPCs kommen angelaufen/angefahren und gehen/fahren weg, statt zu spawnen/despawnen.
+var transit: NPCTransit
+var _leaving: Array[LivingNPCActor] = []   # Actors, die gerade abreisen (nicht mehr in _citizens[].actor)
 var _schedule_timer: float = 0.0
 var _event_spawn_timer: float = 14.0
 var _recent_events: Array[String] = []
@@ -29,6 +32,8 @@ var _recent_events: Array[String] = []
 ## Society-Simulation (Autoload "Society"): bestimmt, was die NPCs gerade vorhaben.
 ## Fehlt sie, gilt wie bisher der klassische Tagesplan aus der NPCDatabase.
 var society: SocietySim
+## Uebersetzt Spielerhandlungen in Vorfaelle/Gerede und Haltung in sichtbares Verhalten (siehe SocialBridge).
+var social: SocialBridge
 ## Gruppenverhalten der normalen NPCs (Maedels/Jungs: zusammen laufen, fahren, rumstehen, treffen).
 var group_life: GroupLife
 
@@ -43,6 +48,11 @@ var _mission_beacon: Node3D
 
 func build_living_city() -> void:
 	_citizens.clear()
+	if transit == null:
+		transit = NPCTransit.new()
+		transit.name = "NPCTransit"
+		transit.city_builder = city_builder
+		add_child(transit)
 	var defs := NPCDatabase.get_all_citizens()
 	society = get_node_or_null("/root/Society") as SocietySim
 	if society:
@@ -51,6 +61,12 @@ func build_living_city() -> void:
 			var overlay := SimDebugOverlay.new()
 			overlay.name = "SimDebugOverlay"
 			add_child(overlay)
+		if social == null or not is_instance_valid(social):
+			social = SocialBridge.new()
+			social.name = "SocialBridge"
+			add_child(social)
+			social.setup(self, society)
+			social.toast_requested.connect(func(m: String, d: float, c: Color) -> void: toast_requested.emit(m, d, c))
 	for idx in range(defs.size()):
 		var def: Dictionary = defs[idx]
 		var sched := _compute_schedule(def, idx)
@@ -82,7 +98,18 @@ func force_refresh_schedules() -> void:
 		# Don't yank an NPC away while they are hosting an active nearby encounter!
 		var is_event_host := (not active_encounter.is_empty()) and str(active_encounter.get("npc_id", "")) == str(def["id"])
 		if act and is_instance_valid(act) and not is_event_host:
-			act.set_schedule_target(sched["pos"] as Vector3, bool(sched["indoors"]), str(sched["activity"]))
+			var new_pos := sched["pos"] as Vector3
+			# Ortswechsel in Sichtweite: weggehen/wegfahren statt wegzuteleportieren. Die Anreise zum neuen Ort
+			# passiert, sobald der Abreisende weg ist (naechster Spawn in _sync_actor_spawns).
+			if transit and not act.in_transit() and not bool(sched["indoors"]) \
+					and act.global_position.distance_to(new_pos) > 18.0 \
+					and act.global_position.distance_to(focus) < DESPAWN_DIST:
+				if transit.begin_relocate(act, new_pos):
+					pass   # laeuft hin; set_schedule_target unten setzt nur noch den neuen Heimatpunkt
+				elif transit.begin_leave(act, focus):
+					_start_leaving(entry, act)
+					continue
+			act.set_schedule_target(new_pos, bool(sched["indoors"]), str(sched["activity"]))
 	_sync_actor_spawns(focus)
 
 
@@ -113,6 +140,28 @@ func _tick_society() -> void:
 	society.advance(GameState.current_day, h, GameState.current_weekday, w)
 
 
+## Alle gerade sichtbaren NPC-Actors: npc_id -> LivingNPCActor.
+func get_spawned_actors() -> Dictionary:
+	var out: Dictionary = {}
+	for entry in _citizens:
+		var act: LivingNPCActor = entry["actor"]
+		if act != null and is_instance_valid(act):
+			out[str(entry["def"]["id"])] = act
+	return out
+
+
+func get_actor(npc_id: String) -> LivingNPCActor:
+	for entry in _citizens:
+		if str(entry["def"]["id"]) == npc_id:
+			var act: LivingNPCActor = entry["actor"]
+			return act if (act != null and is_instance_valid(act)) else null
+	return null
+
+
+func get_focus_position() -> Vector3:
+	return _get_focus_pos()
+
+
 func _get_focus_pos() -> Vector3:
 	if player_character and player_character.visible:
 		return player_character.global_position
@@ -136,10 +185,23 @@ func _process(delta: float) -> void:
 		force_refresh_schedules()
 
 	# 2. Update active nearby 3D NPCs smoothly
+	if transit:
+		transit.focus = focus
 	for entry in _citizens:
 		var act: LivingNPCActor = entry["actor"]
 		if act and is_instance_valid(act):
 			act.update_actor(delta, focus)
+	for i in range(_leaving.size() - 1, -1, -1):
+		var la := _leaving[i]
+		if la == null or not is_instance_valid(la):
+			_leaving.remove_at(i)
+			continue
+		la.update_actor(delta, focus)
+		if la.global_position.distance_to(focus) > DESPAWN_DIST + 20.0:
+			if transit:
+				transit.release(la)
+			la.queue_free()
+			_leaving.remove_at(i)
 
 	# 3. Dynamic World Director Event Spawning & Expiration
 	if active_mission.is_empty():
@@ -168,6 +230,10 @@ func _sync_actor_spawns(focus: Vector3) -> void:
 		var act: LivingNPCActor = entry["actor"]
 
 		if act == null or not is_instance_valid(act):
+			# Reist gerade noch ab (geht/faehrt weg): erst wenn er weg ist, kommt er wieder an.
+			var lv: Variant = entry.get("leaving", null)
+			if lv != null and is_instance_valid(lv):
+				continue
 			if (dist <= SPAWN_DIST and not _is_sleeping(entry)) or is_host:
 				act = LivingNPCActor.new()
 				act.name = "Citizen_" + nid
@@ -176,11 +242,26 @@ func _sync_actor_spawns(focus: Vector3) -> void:
 				act.setup(def, target_pos, bool(sch["indoors"]) and not is_host, str(sch["activity"]))
 				if is_host:
 					act.set_event_badge(str(active_encounter["title"]), active_encounter["accent"] as Color)
+				elif transit and not bool(sch["indoors"]):
+					# Kommt angelaufen / angefahren statt neben dem Spieler aufzupoppen.
+					transit.begin_arrival(act, target_pos, focus)
 				entry["actor"] = act
-		else:
-			if (dist > DESPAWN_DIST or _is_sleeping(entry)) and not is_host:
+		elif not is_host:
+			if dist > DESPAWN_DIST:
+				# Weit weg und unsichtbar: sofort freigeben (inkl. geparktem Auto).
+				if transit:
+					transit.release(act)
 				act.queue_free()
 				entry["actor"] = null
+			elif _is_sleeping(entry) and not act.in_transit():
+				# Schlafen gehen: weggehen/wegfahren statt wegpoppen.
+				if transit and transit.begin_leave(act, focus):
+					_start_leaving(entry, act)
+				else:
+					if transit:
+						transit.release(act)
+					act.queue_free()
+					entry["actor"] = null
 
 
 ## Wird dieser NPC gerade von GroupLife gefuehrt (Gruppenmitglied, nicht gerade Event-Gastgeber)?
@@ -188,6 +269,13 @@ func _group_controlled(npc_id: String) -> bool:
 	if group_life == null or not is_instance_valid(group_life) or not group_life.owns(npc_id):
 		return false
 	return active_encounter.is_empty() or str(active_encounter.get("npc_id", "")) != npc_id
+
+
+## Actor reist ab: er gehoert danach nicht mehr zum Spawn-Zustand des Buergers, wird aber weiter simuliert.
+func _start_leaving(entry: Dictionary, act: LivingNPCActor) -> void:
+	entry["leaving"] = act
+	entry["actor"] = null
+	_leaving.append(act)
 
 
 ## Schlafende NPCs sind "zu Hause" und nicht in der Stadt zu sehen.
@@ -274,6 +362,11 @@ func _spawn_dynamic_event(focus: Vector3) -> void:
 			title = "VERLORENER GEGENSTAND"
 			accent = UITheme.COL_CYAN
 			pos = Vector3(-18.0, 0.04, 18.0) if not in_suedstadt else Vector3(44.0, 0.18, 1580.0)
+
+	# Wer den Spieler ablehnt, bittet ihn um keine Gefallen (Rivalen-Duelle und Polizeikontrollen bleiben moeglich).
+	if etype != "spontaneous_race" and etype != "police_check" and NPCMemory.stance_rank(npc_id) >= 3:
+		_event_spawn_timer = randf_range(8.0, 14.0)
+		return
 
 	_clear_encounter()
 	active_encounter = {
@@ -393,7 +486,7 @@ func get_nearest_interactable_npc(from_pos: Vector3, max_dist: float = 4.8) -> D
 	var best_d := max_dist
 	for entry in _citizens:
 		var act: LivingNPCActor = entry["actor"]
-		if act == null or not is_instance_valid(act):
+		if act == null or not is_instance_valid(act) or act.ctrl_active or act.is_knocked():
 			continue
 		var d := from_pos.distance_to(act.global_position)
 		if d < best_d:
@@ -459,6 +552,7 @@ func open_npc_conversation(npc_entry: Dictionary) -> void:
 	var accent: Color = active_encounter["accent"] if is_host else UITheme.COL_CYAN
 	var body := ""
 	var choices: Array[Dictionary] = []
+	var role_talk := ""
 
 	if is_host:
 		var etype := str(active_encounter["type"])
@@ -511,7 +605,7 @@ func open_npc_conversation(npc_entry: Dictionary) -> void:
 				]
 	else:
 		# Natural everyday non-quest conversation reflecting role, schedule, weather, car & memory!
-		var role_talk := _role_everyday_line(str(def["role_id"]), str(npc_entry["schedule"]["place_label"]), trust, riv)
+		role_talk = _role_everyday_line(str(def["role_id"]), str(npc_entry["schedule"]["place_label"]), trust, riv)
 		body = "%s!%s%s%s %s" % [greet, mem_line, weather_quip, car_quip, role_talk]
 		choices = [
 			{"label": "Kurz unterhalten & Neuigkeiten aus der Stadt hoeren", "action": "friendly_chat", "color": UITheme.COL_CYAN, "payload": {"npc_id": nid}},
@@ -523,7 +617,31 @@ func open_npc_conversation(npc_entry: Dictionary) -> void:
 			choices.append({"label": "Spontanes Duell anbieten! (+$2.200 Einsatz)", "action": "start_spont_race", "color": UITheme.COL_PINK, "payload": {"npc_id": nid, "wager": 2200}})
 		elif str(def["role_id"]) == "car_dealer" or str(def["role_id"]) == "parts_trader":
 			choices.append({"label": "Nach Geheimtipp / Tuning-Angebot fragen ($2.600)", "action": "buy_rare_part", "color": UITheme.COL_GREEN, "payload": {"npc_id": nid, "cost": 2600}})
+		choices.append({"label": "Freundlich gruessen / winken  [Q]", "action": "gesture_nice", "color": UITheme.COL_GREEN, "payload": {"npc_id": nid}})
+		choices.append({"label": "Beschimpfen  [X]", "action": "gesture_insult", "color": UITheme.COL_PINK, "payload": {"npc_id": nid}})
+		choices.append({"label": "Einschuechtern: 'Halt dich aus meinem Weg!' (riskant)", "action": "threaten_npc", "color": UITheme.COL_PINK, "payload": {"npc_id": nid}})
+		choices.append({"label": "Angreifen  [H]", "action": "attack_npc", "color": UITheme.COL_PINK, "payload": {"npc_id": nid}})
 		choices.append({"label": "Bis bald! (Verabschieden)", "action": "close", "color": UITheme.COL_MUTED, "payload": {"npc_id": nid}})
+
+	# Haltung des NPCs: durch eigene Erlebnisse UND durch Gerede (Quelle wird im Gespraech genannt).
+	var st := NPCMemory.social_stance(nid)
+	var srank := 0 if st.is_empty() else int(st["rank"])
+	if srank >= 1:
+		var reason := ""
+		var top: Dictionary = st["top"]
+		if society != null and not top.is_empty():
+			reason = society.gossip.reason_line(top, maxi(society.last_stamp, 0))
+		if srank >= 3:
+			body = _refusal_line(srank, reason)
+			choices = [{"label": "Weggehen", "action": "close", "color": UITheme.COL_MUTED, "payload": {"npc_id": nid}}]
+			if is_host:
+				_clear_encounter()
+				_event_spawn_timer = randf_range(18.0, 30.0)
+		else:
+			var curt := _curt_line(srank, reason)
+			body = curt if not is_host else (curt + "\n\n" + body)
+			if srank >= 2:
+				choices = choices.filter(func(c: Dictionary) -> bool: return str(c["action"]) != "friendly_chat")
 
 	interaction_ui.open_dialogue(
 		str(def["name"]),
@@ -534,6 +652,19 @@ func open_npc_conversation(npc_entry: Dictionary) -> void:
 		body,
 		choices
 	)
+
+
+## Knappe Antwort eines NPCs, der dem Spieler gegenueber reserviert (1) oder misstrauisch (2) ist.
+func _curt_line(rank: int, reason: String) -> String:
+	var opener := "Hm. Was willst du?" if rank <= 1 else "Ich hab gerade wenig Lust auf dich."
+	return "%s %s" % [opener, reason] if reason != "" else opener
+
+
+## Antwort eines NPCs, der den Spieler ablehnt (3) oder hasst (4). Verweigert jede Gefaelligkeit.
+func _refusal_line(rank: int, reason: String) -> String:
+	if rank >= 4:
+		return "Verschwinde! %s Ich will dich hier nicht sehen." % reason
+	return "Mit dir rede ich nicht. %s Such dir jemand anderen fuer Gefallen." % reason
 
 
 func _role_everyday_line(role_id: String, place_lbl: String, trust: int, riv: int) -> String:
@@ -567,6 +698,7 @@ func handle_choice(action_id: String, payload: Dictionary) -> void:
 	match action_id:
 		"help_breakdown":
 			NPCMemory.record_interaction(nid, 24, 0, "car_breakdown", "half bei einer Autopanne", "helped")
+			if social: social.player_helped(nid, "help", 0.8)
 			GameState.add_reward(1800, 180)
 			sound_requested.emit(980.0, 0.22)
 			toast_requested.emit("AUTOPANNE BEHOBEN! +$1.800 | +180 XP | Beziehung verbessert!", 4.2, UITheme.COL_GREEN)
@@ -574,6 +706,7 @@ func handle_choice(action_id: String, payload: Dictionary) -> void:
 			_event_spawn_timer = randf_range(24.0, 38.0)
 		"mediate_dispute":
 			NPCMemory.record_interaction(nid, 18, 0, "npc_dispute", "schlichtete einen Strassenstreit", "helped")
+			if social: social.player_helped(nid, "mediate", 0.7)
 			GameState.add_reward(1200, 130)
 			sound_requested.emit(880.0, 0.18)
 			toast_requested.emit("STREIT GESCHLICHTET! +$1.200 | +130 XP | Respekt in der Stadt!", 4.0, UITheme.COL_GREEN)
@@ -632,15 +765,27 @@ func handle_choice(action_id: String, payload: Dictionary) -> void:
 		"start_favor_delivery":
 			_start_spontaneous_mission("favor", nid, "GEGENSTAND UEBERBRINGEN", 1600, 170)
 		"friendly_chat":
-			NPCMemory.record_interaction(nid, 10, 0, "chat", "hatte ein nettes Gespraech")
+			var chat_rank := NPCMemory.stance_rank(nid)
+			if chat_rank >= 2:
+				toast_requested.emit("Er will sich nicht mit dir anfreunden.", 2.4, UITheme.COL_MUTED)
+				return
+			NPCMemory.record_interaction(nid, 10 if chat_rank <= 0 else 4, 0, "chat", "hatte ein nettes Gespraech")
 			sound_requested.emit(720.0, 0.10)
-			toast_requested.emit("Gutes Gespraech! Beziehung gestaerkt (+Vertrauen).", 2.6, UITheme.COL_CYAN)
+			toast_requested.emit("Gutes Gespraech! Beziehung gestaerkt (+Vertrauen)." if chat_rank <= 0 else "Er taut nur langsam auf (+wenig Vertrauen).", 2.6, UITheme.COL_CYAN)
+		"threaten_npc":
+			if social: social.player_threatened(nid)
+		"gesture_nice":
+			if social: social.player_gesture("nice", nid)
+		"gesture_insult":
+			if social: social.player_gesture("insult", nid)
+		"attack_npc":
+			if social: social.player_attack(nid)
 		"decline":
 			NPCMemory.record_interaction(nid, -4, 0, "declined", "hatte gerade keine Zeit")
 			_clear_encounter()
 			_event_spawn_timer = randf_range(18.0, 30.0)
 		_:
-			if nid != "":
+			if nid != "" and NPCMemory.stance_rank(nid) < 3:
 				NPCMemory.record_interaction(nid, 2, 0, "greet", "")
 
 
@@ -735,6 +880,7 @@ func _update_active_mission(dt: float, focus: Vector3) -> void:
 				NPCMemory.record_interaction(nid, 8, 24, "spontaneous_race", "besiegte dich im Spontanrennen", "player_wins")
 			else:
 				NPCMemory.record_interaction(nid, 24, 0, "lost_item_favor", "brachte den verlorenen Gegenstand zurueck", "helped")
+				if social: social.player_helped(nid, "favor", 0.7)
 			sound_requested.emit(1080.0, 0.26)
 			toast_requested.emit("%s GESCHAFFT! +$%s | +%d XP!" % [str(active_mission["title"]), DrivingHUD._format_int(cash), xp], 4.5, UITheme.COL_GREEN)
 			active_mission.clear()

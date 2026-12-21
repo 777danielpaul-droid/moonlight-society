@@ -1,0 +1,2 @@
+build_city: 4577 ms, TerrainRing.available=true
+Draw-Calls: 716, Objekte: 830, Primitive: 5572145, FPS: 47

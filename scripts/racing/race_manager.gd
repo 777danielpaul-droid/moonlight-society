@@ -218,7 +218,7 @@ func start_race(race_id: String) -> void:
 	var rival_specs: Array[Array] = [
 		["Kuro-M4", "bmw_m4_redeyes", "stealth_black", "crimson", "hot_pink", 58.0],
 		["Vex-SVJ", "lamborghini_aventador", "cyber_pink", "chrome_white", "hot_pink", 59.0],
-		["Nyx-GTR", "gtr_r35_midnight", "midnight_blue", "neon_cyan", "cyan", 57.0],
+		["Nyx-F8", "ferrari_f8_lbwk", "midnight_blue", "neon_cyan", "cyan", 57.0],
 	]
 
 	var fwd := Vector3(-sin(start_yaw), 0.0, -cos(start_yaw))

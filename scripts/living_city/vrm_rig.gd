@@ -34,6 +34,8 @@ const POSE_DRIVE := &"drive"   # sitzend, Haende am Lenkrad
 const POSE_LEAN := &"lean"     # angelehnt, Arme verschraenkt
 const POSE_TALK := &"talk"     # stehend, gestikulierend
 const POSE_SIT := &"sit"       # sitzend als Beifahrer, Haende im Schoss
+const POSE_FALL := &"fall"     # in der Luft: Arme hochgerissen, Beine strampeln (angefahren, wird weggeschleudert)
+const POSE_DOWN := &"down"     # am Boden liegend, Glieder locker (nach dem Sturz)
 
 var skels: Array[Skeleton3D] = []
 var blend_speed: float = 10.0
@@ -185,6 +187,31 @@ func _pose_totals(id: int, pose: StringName, t: float) -> Dictionary:
 			q[L_LOWER_ARM] = Quaternion(S, -1.35) * dl
 			q[R_UPPER_ARM] = Quaternion(S, -0.30) * dr
 			q[R_LOWER_ARM] = Quaternion(S, -1.35) * dr
+		POSE_FALL:
+			var fl1 := sin(t * 17.0)
+			var fl2 := sin(t * 15.0 + 1.3)
+			q[SPINE] = Quaternion(S, 0.22)
+			q[HEAD] = Quaternion(S, 0.28) * Quaternion(U, sin(t * 9.0) * 0.12)
+			q[L_UPPER_LEG] = Quaternion(S, -0.85 + fl1 * 0.30)
+			q[R_UPPER_LEG] = Quaternion(S, -0.25 + fl2 * 0.30)
+			q[L_LOWER_LEG] = Quaternion(S, 0.80 + fl2 * 0.25)
+			q[R_LOWER_LEG] = Quaternion(S, 0.55 + fl1 * 0.25)
+			q[L_UPPER_ARM] = Quaternion(S, -2.35 + fl1 * 0.35) * dl
+			q[L_LOWER_ARM] = Quaternion(S, -0.55 + fl2 * 0.30) * dl
+			q[R_UPPER_ARM] = Quaternion(S, -1.90 + fl2 * 0.35) * dr
+			q[R_LOWER_ARM] = Quaternion(S, -0.35 + fl1 * 0.30) * dr
+		POSE_DOWN:
+			var br2 := sin(t * 1.1) * 0.02
+			q[SPINE] = Quaternion(S, 0.04)
+			q[HEAD] = Quaternion(U, 0.35) * Quaternion(S, 0.06)
+			q[L_UPPER_LEG] = Quaternion(S, -0.30 + br2)
+			q[R_UPPER_LEG] = Quaternion(S, 0.14)
+			q[L_LOWER_LEG] = Quaternion(S, 0.22)
+			q[R_LOWER_LEG] = Quaternion(S, 0.10)
+			q[L_UPPER_ARM] = Quaternion(S, -0.55) * dl
+			q[L_LOWER_ARM] = Quaternion(S, -0.30) * dl
+			q[R_UPPER_ARM] = Quaternion(S, 0.35) * dr
+			q[R_LOWER_ARM] = Quaternion(S, 0.15) * dr
 		POSE_LEAN:
 			q[SPINE] = Quaternion(S, -0.10)
 			q[HEAD] = Quaternion(S, 0.05) * Quaternion(U, sin(t * 0.5) * 0.12)

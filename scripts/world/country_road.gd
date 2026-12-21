@@ -8,6 +8,8 @@ extends RefCounted
 ## - ~95 mehrstufige Stylized-Realism-Hochhaeuser (36m-138m) mit PBR-Glas/Stein-Fassaden,
 ##   beleuchteten Laden-Sockeln, abgestuften Kronen, Dachaufbauten & Luftfahrt-Beacons in 4 Batch-Chunks!
 
+const StreetLanternsScript = preload("res://scripts/world/street_lanterns.gd")
+
 const ROAD_W := 13.0
 const PTS := [
 	Vector3(6, 0, 155), Vector3(6, 0, 215), Vector3(22, 0, 310), Vector3(72, 0, 430),
@@ -91,8 +93,7 @@ static func build(city: Node3D) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var deco := MeshBatcher.new()
 	var white := _flat(Color(0.86, 0.88, 0.90))
-	var lamp := MaterialLibrary.get_warm_lantern_material(4.2)
-	var iron := MaterialLibrary.get_wrought_iron_material()
+	var lantern_xfs: Array[Transform3D] = []
 
 	# 1. Scenic Country Road (Suedtor-Kreisel -> Suedstadt Nordtor)
 	var country_curve: Curve3D = city._make_smooth_curve(PTS)
@@ -117,7 +118,7 @@ static func build(city: Node3D) -> void:
 		if i % 3 == 0:
 			var lpos: Vector3 = p + right * (ROAD_W * 0.5 + 2.2)
 			if not HighwayNetwork.in_junction(Vector2(lpos.x, lpos.z), 4.0) and not HighwayNetwork.near_network(Vector2(lpos.x, lpos.z), 2.0):
-				_lamp(deco, iron, lamp, lpos, -right)
+				_queue_street_lamp(lantern_xfs, Vector3(lpos.x, TerrainRing.height_at(lpos.x, lpos.z), lpos.z))
 		d += 16.0
 		i += 1
 
@@ -166,7 +167,7 @@ static func build(city: Node3D) -> void:
 		# Slight 0.002m vertical stratification prevents any seam Z-fighting where roads meet plazas
 		_ribbon(st, city, rc, rw, 0.028 + float(ri % 3) * 0.002)
 		_sidewalks_clean(deco, rc, rw, ri, city_curves, country_samples)
-		_city_lamps_clean(deco, rc, rw, ri, city_curves, country_samples, iron, lamp)
+		_city_lamps_clean(lantern_xfs, rc, rw, ri, city_curves, country_samples)
 		if ri == 0:
 			_build_grand_tunnel(root, city, deco)
 		elif ri == 1:
@@ -186,6 +187,7 @@ static func build(city: Node3D) -> void:
 	# Add realistic European urban street trees + manholes/storm drains/crosswalks along Suedstadt avenues!
 	_populate_suedstadt_trees(tree_buckets, city_curves, country_samples, rng)
 	_commit_realistic_trees(root, tree_buckets)
+	_commit_street_lamps(root, lantern_xfs)
 	_build_suedstadt_road_details(root, city_curves)
 	_traffic_lights(deco)
 	deco.commit_to_node(root, "LandUndStadtDeko", false, 680.0)
@@ -207,6 +209,8 @@ static func build(city: Node3D) -> void:
 		hill_clear.append(Vector4(cp.x, cp.z, 0.0, ROAD_W * 0.5 + 34.0))
 	hill_clear.append_array(HighwayNetwork.clear_zones)
 
+	if TerrainRing.available():
+		return   # Berge kommen vom Terrain3D-Landschafts-Ring
 	var hill_mat := MaterialLibrary.get_meadow_grass_material()
 	var hi := 2100
 	for hspec in [
@@ -371,14 +375,12 @@ static func _sidewalks_clean(
 
 
 static func _city_lamps_clean(
-	deco: MeshBatcher,
+	lantern_xfs: Array[Transform3D],
 	curve: Curve3D,
 	w: float,
 	own_idx: int,
 	city_curves: Array[Dictionary],
-	country_samples: Array[Vector2],
-	iron: Material,
-	lamp: Material
+	country_samples: Array[Vector2]
 ) -> void:
 	var total := curve.get_baked_length()
 	var d := 26.0
@@ -389,9 +391,23 @@ static func _city_lamps_clean(
 		var right := fwd.cross(Vector3.UP).normalized()
 		var lp: Vector3 = p + right * (side * (w * 0.5 + 2.5))
 		if _is_clear_for_sidewalk(Vector2(lp.x, lp.z), own_idx, city_curves, country_samples, 2.5):
-			_lamp(deco, iron, lamp, lp, -right * side)
+			_queue_street_lamp(lantern_xfs, Vector3(lp.x, 0.16, lp.z))
 			side = -side
 		d += 28.0
+
+
+static func _queue_street_lamp(lantern_xfs: Array[Transform3D], p: Vector3) -> void:
+	lantern_xfs.append(Transform3D(Basis.IDENTITY, p))
+
+
+static func _commit_street_lamps(root: Node3D, lantern_xfs: Array[Transform3D]) -> void:
+	if lantern_xfs.is_empty():
+		return
+	var lantern_root := Node3D.new()
+	lantern_root.name = "SuedstadtStreetLanterns"
+	root.add_child(lantern_root)
+	var no_lights: Array[OmniLight3D] = []
+	StreetLanternsScript.build(lantern_root, lantern_xfs, no_lights)
 
 
 # ==============================================================================
@@ -401,10 +417,6 @@ static func _build_city_plazas(root: Node3D, city: Node3D, deco: MeshBatcher) ->
 	var cobble := MaterialLibrary.get_cobblestone_material(Vector3(24.0, 24.0, 1.0))
 	var sidewalk := MaterialLibrary.get_granite_sidewalk_material()
 	var stone := MaterialLibrary.get_euro_stone_material(Color(0.62, 0.64, 0.68))
-	var glass := MaterialLibrary.get_skyscraper_facade_material(0)
-	var hedge := MaterialLibrary.get_foliage_material(0)
-	var accent_cyan := _flat(Color(0.32, 0.88, 1.0), 3.0)
-	var warm_glow := MaterialLibrary.get_warm_lantern_material(3.8)
 
 	for pl in CITY_PLAZAS:
 		var c2: Vector2 = pl["pos"]
@@ -451,39 +463,21 @@ static func _build_city_plazas(root: Node3D, city: Node3D, deco: MeshBatcher) ->
 					"major": true,
 				})
 
-			# Central Roundabout Island + Collider
+			# Flat island platform; old obelisk / plinth centerpieces are gone.
 			deco.add_cylinder(stone, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 0.24, 0.0)), ir, ir - 0.18, 0.48, 22, true)
-			deco.add_cylinder(hedge, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 0.58, 0.0)), ir - 1.1, ir - 1.4, 0.44, 18, true)
 
-			if bool(pl["landmark"]):
-				# Iconic Skyline Plaza Centerpiece: Illuminated Architectural Glass & Stone Obelisk Fountain!
-				deco.add_cylinder(stone, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 1.35, 0.0)), 4.2, 3.6, 1.5, 16, true)
-				deco.add_cylinder(accent_cyan, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 2.15, 0.0)), 3.7, 3.7, 0.18, 16, true)
-				deco.add_box(glass, Transform3D(Basis(Vector3.UP, PI * 0.25), c3 + Vector3(0.0, 9.8, 0.0)), Vector3(2.8, 15.5, 2.8), 0.25)
-				deco.add_box(accent_cyan, Transform3D(Basis(Vector3.UP, PI * 0.25), c3 + Vector3(0.0, 18.2, 0.0)), Vector3(1.2, 2.4, 1.2), 0.35)
-				deco.add_cylinder(warm_glow, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 20.6, 0.0)), 0.35, 0.08, 2.8, 8, true)
-				var pl_l := OmniLight3D.new()
-				pl_l.position = c3 + Vector3(0.0, 12.0, 0.0)
-				pl_l.light_color = Color(0.74, 0.90, 1.0)
-				pl_l.light_energy = 5.5
-				pl_l.omni_range = 42.0
-				pl_l.distance_fade_enabled = true
-				pl_l.distance_fade_begin = 95.0
-				pl_l.distance_fade_length = 35.0
-				root.add_child(pl_l)
-			else:
-				deco.add_cylinder(stone, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 1.3, 0.0)), 1.5, 1.1, 1.6, 12, true)
-				deco.add_cylinder(warm_glow, Transform3D(Basis.IDENTITY, c3 + Vector3(0.0, 2.6, 0.0)), 0.65, 0.65, 0.9, 10, true)
+			StatuePlacer.place(root, StatuePlacer.next_model(), c3 + Vector3(0.0, 0.48, 0.0), 0.0, false)
 
 			var sb := StaticBody3D.new()
-			sb.position = c3 + Vector3(0.0, 1.0, 0.0)
+			sb.position = c3 + Vector3(0.0, 0.24, 0.0)
 			var col := CollisionShape3D.new()
 			var cs := CylinderShape3D.new()
 			cs.radius = ir - 0.15
-			cs.height = 2.0
+			cs.height = 0.48
 			col.shape = cs
 			sb.add_child(col)
 			root.add_child(sb)
+			StatuePlacer.add_island_ring(root, c3, ir - 0.2)
 
 
 # ==============================================================================
@@ -575,9 +569,9 @@ static func _build_grand_tunnel(root: Node3D, city: Node3D, deco: MeshBatcher) -
 
 	city.reverb_zones.append({
 		"aabb": AABB(Vector3(-inner_half_w, -1.0, TUNNEL_Z0), Vector3(inner_half_w * 2.0, wall_h + 2.0, t_len)),
-		"wet": 0.58,
-		"room_size": 0.90,
-		"damping": 0.12,
+		"wet": 0.36,
+		"room_size": 0.78,
+		"damping": 0.24,
 	})
 
 
@@ -960,6 +954,7 @@ static func _ground(root: Node3D) -> void:
 	meadow.mesh = mp
 	meadow.position = Vector3(0.0, 0.0, 740.0)
 	meadow.material_override = MaterialLibrary.get_meadow_grass_material()
+	meadow.visible = not TerrainRing.available()   # sonst zeichnet Terrain3D die Wiese
 	body.add_child(meadow)
 
 	# Sleek Urban Granite Plaza Ground across the entire Metropolis (Z = 1220..2200)
@@ -997,7 +992,7 @@ static func _queue_realistic_tree(buckets: Array[Array], p: Vector3, rng: Random
 	var sc := rng.randf_range(0.95, 1.48)
 	var sy := sc * rng.randf_range(0.92, 1.15)
 	var b := Basis.from_euler(Vector3(rng.randf_range(-0.04, 0.04), rng.randf_range(0.0, TAU), rng.randf_range(-0.04, 0.04))).scaled(Vector3(sc, sy, sc))
-	buckets[sp].append(Transform3D(b, p))
+	buckets[sp].append(Transform3D(b, Vector3(p.x, TerrainRing.height_at(p.x, p.z), p.z)))
 
 
 static func _populate_suedstadt_trees(
@@ -1011,22 +1006,25 @@ static func _populate_suedstadt_trees(
 		var rw: float = float(cinfo["w"])
 		var ridx: int = int(cinfo["idx"])
 		var rlen := rc.get_baked_length()
-		var d := 28.0
-		var k := 0
-		while d < rlen - 28.0:
-			var pt := rc.sample_baked(d, true)
-			var fwd := _tangent(rc, d, rlen)
-			var right := fwd.cross(Vector3.UP).normalized()
-			var side := 1.0 if (k % 2 == 0) else -1.0
-			var tp := pt + right * (side * (rw * 0.5 + 3.4))
-			var tp2 := Vector2(tp.x, tp.z)
-			if _is_clear_for_sidewalk(tp2, ridx, city_curves, country_samples, 2.2):
-				var sp := k % 3
-				var sc := rng.randf_range(0.84, 1.08)
-				var b := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc, sc * rng.randf_range(0.96, 1.10), sc))
-				buckets[sp].append(Transform3D(b, Vector3(tp.x, 0.16, tp.z)))
-			d += 38.0
-			k += 1
+		var start := 22.0
+		var step := 28.0
+		for side_i in range(2):
+			var side := -1.0 if side_i == 0 else 1.0
+			var d := start + (step * 0.5 if side_i == 1 else 0.0)
+			var k := 0
+			while d < rlen - start:
+				var pt := rc.sample_baked(d, true)
+				var fwd := _tangent(rc, d, rlen)
+				var right := fwd.cross(Vector3.UP).normalized()
+				var tp := pt + right * (side * (rw * 0.5 + 3.5))
+				var tp2 := Vector2(tp.x, tp.z)
+				if _is_clear_for_sidewalk(tp2, ridx, city_curves, country_samples, 2.4):
+					var sp := (k + side_i) % 3
+					var sc := rng.randf_range(0.84, 1.08)
+					var b := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc, sc * rng.randf_range(0.96, 1.10), sc))
+					buckets[sp].append(Transform3D(b, Vector3(tp.x, 0.16, tp.z)))
+				d += step
+				k += 1
 
 
 static func _commit_realistic_trees(root: Node3D, buckets: Array[Array]) -> void:
@@ -1034,31 +1032,46 @@ static func _commit_realistic_trees(root: Node3D, buckets: Array[Array]) -> void
 	var trunk_body := StaticBody3D.new()
 	trunk_body.name = "BaumstammKollision"
 	root.add_child(trunk_body)
+	# Raeumliche Chunks: Ein MultiMesh ueber die ganze 1,7-km-Welt hatte seinen
+	# AABB-Mittelpunkt weit weg von der Kamera und wurde durch visibility_range_end
+	# komplett ausgeblendet -> Baeume waren unsichtbar, ihre Stamm-Kollision blieb.
+	const CHUNK_SIZE := 150.0
 	for si in range(4):
 		var arr: Array = buckets[si]
 		if arr.is_empty():
 			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = RealisticTreeBuilder.get_tree_mesh(si)
-		mm.instance_count = arr.size()
-		for idx in range(arr.size()):
-			var xf: Transform3D = arr[idx]
-			mm.set_instance_transform(idx, xf)
-			# Stamm stoppt den Wagen, das Laub bleibt weich.
-			var col := CollisionShape3D.new()
-			var cyl := CylinderShape3D.new()
-			cyl.radius = 0.42
-			cyl.height = 2.6
-			col.shape = cyl
-			col.transform = Transform3D(Basis.IDENTITY, xf.origin + Vector3(0.0, 1.3, 0.0))
-			trunk_body.add_child(col)
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = names[si]
-		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mmi.visibility_range_end = 360.0
-		root.add_child(mmi)
+		var chunks: Dictionary = {}
+		for xf in arr:
+			var xform: Transform3D = xf
+			var key := Vector2i(floori(xform.origin.x / CHUNK_SIZE), floori(xform.origin.z / CHUNK_SIZE))
+			var bucket: Array = chunks.get(key, [])
+			if bucket.is_empty():
+				chunks[key] = bucket
+			bucket.append(xform)
+		for key in chunks.keys():
+			var chunk_arr: Array = chunks[key]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = RealisticTreeBuilder.get_tree_mesh(si)
+			mm.instance_count = chunk_arr.size()
+			for idx in range(chunk_arr.size()):
+				var xf: Transform3D = chunk_arr[idx]
+				mm.set_instance_transform(idx, xf)
+				# Stamm stoppt den Wagen, das Laub bleibt weich.
+				var col := CollisionShape3D.new()
+				var cyl := CylinderShape3D.new()
+				cyl.radius = 0.42
+				cyl.height = 2.6
+				col.shape = cyl
+				col.transform = Transform3D(Basis.IDENTITY, xf.origin + Vector3(0.0, 1.3, 0.0))
+				trunk_body.add_child(col)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "%s_%d_%d" % [names[si], key.x, key.y]
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mmi.visibility_range_end = 420.0
+			mmi.visibility_range_end_margin = 30.0
+			root.add_child(mmi)
 
 
 static func _build_suedstadt_road_details(root: Node3D, city_curves: Array[Dictionary]) -> void:
@@ -1115,12 +1128,6 @@ static func _build_suedstadt_road_details(root: Node3D, city_curves: Array[Dicti
 		var mmi2 := MultiMeshInstance3D.new(); mmi2.name = "SuedstadtStormDrains"; mmi2.multimesh = mm2
 		mmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mmi2.visibility_range_end = 120.0
 		root.add_child(mmi2)
-
-
-static func _lamp(deco: MeshBatcher, iron: Material, glow: Material, p: Vector3, toward: Vector3) -> void:
-	deco.add_box(iron, Transform3D(Basis(), p + Vector3(0, 3.2, 0)), Vector3(0.18, 6.4, 0.18))
-	deco.add_box(iron, Transform3D(Basis(), p + Vector3(0, 6.35, 0) + toward * 0.42), Vector3(0.95, 0.12, 0.16))
-	deco.add_box(glow, Transform3D(Basis(), p + Vector3(0, 6.18, 0) + toward * 0.72), Vector3(0.50, 0.22, 0.50))
 
 
 static func _sign(root: Node3D, p: Vector3, text: String, yaw: float) -> void:

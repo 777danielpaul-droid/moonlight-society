@@ -71,7 +71,8 @@ func build_home(pos: Vector3, yaw: float) -> void:
 	b.add_box(oak, Transform3D(Basis(Vector3.RIGHT, 0.16), Vector3(0.0, 3.24, 5.55)), Vector3(4.3, 0.16, 1.95), 0.35)
 	for px in [-1.90, 1.90]:
 		b.add_box(oak, Transform3D(Basis.IDENTITY, Vector3(px, 1.62, 6.25)), Vector3(0.20, 3.16, 0.20), 0.40)
-		b.add_box(stone, Transform3D(Basis.IDENTITY, Vector3(px, 0.28, 6.25)), Vector3(0.38, 0.56, 0.38), 0.40)
+		b.add_solid_box(stone, Transform3D(Basis.IDENTITY, Vector3(px, 0.28, 6.25)), Vector3(0.38, 0.56, 0.38), 0.40)
+		b.add_collision_box(Transform3D(Basis.IDENTITY, Vector3(px, 1.62, 6.25)), Vector3(0.22, 3.16, 0.22))
 	b.add_cylinder(lantern, Transform3D(Basis.IDENTITY, Vector3(-1.85, 2.55, 5.10)), 0.15, 0.12, 0.34, 8, true)
 	b.add_cylinder(lantern, Transform3D(Basis.IDENTITY, Vector3(1.85, 2.55, 5.10)), 0.15, 0.12, 0.34, 8, true)
 
@@ -90,7 +91,7 @@ func build_home(pos: Vector3, yaw: float) -> void:
 
 	# Low Charming Front Garden Hedges flanking the stone driveway
 	for hx in [-4.7, 4.7]:
-		b.add_box(hedge_mat, Transform3D(Basis.IDENTITY, Vector3(hx, 0.45, 7.6)), Vector3(2.2, 0.85, 0.78), 0.35)
+		b.add_solid_box(hedge_mat, Transform3D(Basis.IDENTITY, Vector3(hx, 0.45, 7.6)), Vector3(2.2, 0.85, 0.78), 0.35)
 
 	# 3. Upper Story (y = 3.8..7.0) with Timber-Framed Beams, Glowing Windows & Terracotta Roof + Chimney!
 	b.add_box(oak, Transform3D(Basis.IDENTITY, Vector3(0.0, gf_h, 0.0)), Vector3(11.3, 0.26, 9.9), 0.32)
@@ -151,6 +152,7 @@ func build_home(pos: Vector3, yaw: float) -> void:
 	b.add_box(shutter_green, Transform3D(Basis.IDENTITY, Vector3(3.8, 1.15, -4.02)), Vector3(1.55, 0.28, 0.24), 0.40)
 
 	b.commit_to_node(self, "PlayerHomeMesh", true, 320.0)
+	b.commit_collision(self, "VorgartenKollision")
 
 	# Crisp Welcoming Sign above Front Porch!
 	var ext_sign := Label3D.new()

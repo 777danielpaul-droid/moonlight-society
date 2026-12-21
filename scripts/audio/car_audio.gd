@@ -2,7 +2,7 @@ class_name CarAudio
 extends Node
 ## Studio-grade multi-band supercar audio engine for Moonlight Society.
 ## - 6 real recorded CC0 multi-RPM engine loops (loop_0..loop_5.wav) + sub-exhaust rumble
-## - Per-car acoustic profiles (Ferrari F8 V8, BMW M4 S58, Aventador V12, GT-R R35 VR38)
+## - Per-car acoustic profiles (Ferrari F8 V8, BMW M4 S58, Aventador V12)
 ## - Crisp, realistic exhaust crackles & burbles on normal shifts, downshifts & lift-off
 ## - Massive Nitro Backfire ("Backshots") EXCLUSIVELY when shifting while Nitro is active!
 ## - Rich concrete Tunnel Hall Reverb in tunnels, parking decks & under any overhead roof!
@@ -48,6 +48,29 @@ const LAMBO_BAND_PATHS: Array[String] = [
 	"res://assets/audio/engine/lambo_loop_5.wav",
 ]
 const LAMBO_BAND_RPMS: Array[float] = [1100.0, 2150.0, 3450.0, 4850.0, 6300.0, 7800.0]
+## Valhalla-Bank aus der Nutzer-Aufnahme valhalla_sound.mov (Original-Pitch, daher
+## sind die Band-RPMs proportional zu den echten Grundfrequenzen der Schnitte).
+## Die sechs Loops wurden beim Schnitt pitch-stabilisiert (die Aufnahme beschleunigt
+## innerhalb der Take-Fenster), damit beim Hochdrehen kein periodisches Jaulen entsteht.
+const VALHALLA_BAND_PATHS: Array[String] = [
+	"res://assets/audio/engine/valhalla_loop_0.wav",
+	"res://assets/audio/engine/valhalla_loop_1.wav",
+	"res://assets/audio/engine/valhalla_loop_2.wav",
+	"res://assets/audio/engine/valhalla_loop_3.wav",
+	"res://assets/audio/engine/valhalla_loop_4.wav",
+	"res://assets/audio/engine/valhalla_loop_5.wav",
+]
+const VALHALLA_BAND_RPMS: Array[float] = [813.0, 1356.0, 2205.0, 3316.0, 5899.0, 8300.0]
+const VALHALLA_BANG_PATHS: Array[String] = [
+	"res://assets/audio/engine/valhalla_bang_1.wav",
+	"res://assets/audio/engine/valhalla_bang_2.wav",
+]
+## Neue, eigene M4/S58-Pops (knackiger, rassiger Inline-6-Bang statt der alten Shift-Bangs).
+const BMW_BANG_PATHS: Array[String] = [
+	"res://assets/audio/engine/bmw_bang_1.wav",
+	"res://assets/audio/engine/bmw_bang_2.wav",
+	"res://assets/audio/engine/bmw_bang_3.wav",
+]
 const SUB_EXHAUST_PATH := "res://assets/audio/engine/sub_exhaust_loop.wav"
 const SHIFT_SOFT_PATH := "res://assets/audio/engine/shift_crackle_soft.wav"
 const SHIFT_BANG_PATHS: Array[String] = [
@@ -105,17 +128,18 @@ const CAR_PROFILES: Dictionary = {
 		"drive_max": 0.10,
 	},
 	"ferrari_f8_lbwk": {
-		"bank": "f8",
-		"bank_pitch_mult": 0.86, # Rich, velvety Italian F8 V8 howl (ZERO chipmunk pitch!)
-		"bank_mix": 0.82,   # Dediziertes V8-Bank dominant -> kein Phasing durch Doppel-Aufnahme
-		"mech_mix": 0.22,
+		"bank": "valhalla",        # Gleicher Motorsound wie der Valhalla (valhalla_sound.mov)
+		"bank_pitch_mult": 0.95,
+		"bank_mix": 0.86,
+		"mech_mix": 0.16,
 		"pitch_mult": 0.96,
-		"sub_gain": 0.26,
-		"turbo_gain": 0.11,
+		"sub_gain": 0.24,
+		"turbo_gain": 0.14,
 		"has_turbo": true,
-		"crackle_gain": 0.56,
-		"crackle_pitch": 1.09, # Real recorded exhaust crackle (slightly higher Italian titanium tone)
-		"drive_max": 0.16,
+		"crackle_gain": 0.58,
+		"crackle_pitch": 1.0,
+		"drive_max": 0.17,
+		"bang_bank": "valhalla",
 	},
 	"bmw_m4_redeyes": {
 		"bank": "m4",
@@ -129,6 +153,22 @@ const CAR_PROFILES: Dictionary = {
 		"crackle_gain": 0.64,
 		"crackle_pitch": 0.94, # Real recorded exhaust crackle (deeper German M Sport+ tone)
 		"drive_max": 0.18,
+		"bang_bank": "valhalla",   # Gleiche Pops wie der Ferrari/Valhalla, nur leiser
+		"bang_gain_mult": 0.78,
+	},
+	"aston_martin_valhalla": {
+		"bank": "valhalla",        # Eigene Aufnahme aus valhalla_sound.mov (6 RPM-Baender + Pop/Bang)
+		"bank_pitch_mult": 0.95,
+		"bank_mix": 0.86,
+		"mech_mix": 0.16,
+		"pitch_mult": 0.96,
+		"sub_gain": 0.24,
+		"turbo_gain": 0.14,
+		"has_turbo": true,
+		"crackle_gain": 0.58,
+		"crackle_pitch": 1.0,
+		"drive_max": 0.17,
+		"bang_bank": "valhalla",
 	},
 	"lamborghini_aventador": {
 		"bank": "lambo",
@@ -143,25 +183,13 @@ const CAR_PROFILES: Dictionary = {
 		"crackle_pitch": 1.05, # Real recorded exhaust crackle (signature Lambo crisp burst!)
 		"drive_max": 0.18,
 	},
-	"gtr_r35_midnight": {
-		"bank": "mech",
-		"bank_pitch_mult": 1.0,
-		"bank_mix": 0.0,
-		"mech_mix": 1.0,
-		"pitch_mult": 0.87,
-		"sub_gain": 0.34,
-		"turbo_gain": 0.20,
-		"has_turbo": true,
-		"crackle_gain": 0.60,
-		"crackle_pitch": 0.90, # Real recorded exhaust crackle (deep JDM titanium tone)
-		"drive_max": 0.20,
-	},
 }
 
 var _band_players: Array[AudioStreamPlayer] = []
 var _f8_band_players: Array[AudioStreamPlayer] = []
 var _m4_band_players: Array[AudioStreamPlayer] = []
 var _lambo_band_players: Array[AudioStreamPlayer] = []
+var _valhalla_band_players: Array[AudioStreamPlayer] = []
 var _sub_player: AudioStreamPlayer
 var _turbo_player: AudioStreamPlayer
 var _screech_player: AudioStreamPlayer
@@ -184,6 +212,8 @@ var _fx_pool_idx: int = 0
 var _shift_soft_stream: AudioStreamWAV
 var _shift_bark_stream: AudioStreamWAV
 var _shift_bang_streams: Array[AudioStreamWAV] = []
+var _valhalla_bang_streams: Array[AudioStreamWAV] = []
+var _bmw_bang_streams: Array[AudioStreamWAV] = []
 
 var _blip_stream: AudioStreamWAV
 var _crash_light_stream: AudioStreamWAV
@@ -209,6 +239,7 @@ var _engine_drive: AudioEffectDistortion
 var _engine_reverb: AudioEffectReverb
 var _engine_comp: AudioEffectCompressor
 var _fx_reverb: AudioEffectReverb
+var _fx_delay: AudioEffectDelay
 var _fx_comp: AudioEffectCompressor
 
 # Dynamic acoustic state
@@ -329,6 +360,24 @@ func _setup_audio_buses() -> void:
 		_fx_reverb.dry = 1.0
 		AudioServer.add_bus_effect(fx_idx, _fx_reverb)
 
+		# Tunnel-Slapback fuer Pops/Backfires: aussen komplett aus, im Tunnel
+		# schiebt er dem Knall ein fettes, kurzes Echo hinterher.
+		_fx_delay = AudioEffectDelay.new()
+		_fx_delay.dry = 1.0
+		_fx_delay.tap1_active = false
+		_fx_delay.tap1_delay_ms = 92.0
+		_fx_delay.tap1_level_db = -60.0
+		_fx_delay.tap1_pan = -0.25
+		_fx_delay.tap2_active = false
+		_fx_delay.tap2_delay_ms = 164.0
+		_fx_delay.tap2_level_db = -60.0
+		_fx_delay.tap2_pan = 0.25
+		_fx_delay.feedback_active = false
+		_fx_delay.feedback_delay_ms = 186.0
+		_fx_delay.feedback_level_db = -60.0
+		_fx_delay.feedback_lowpass = 2600.0
+		AudioServer.add_bus_effect(fx_idx, _fx_delay)
+
 		_fx_comp = AudioEffectCompressor.new()
 		_fx_comp.threshold = -2.5
 		_fx_comp.ratio = 2.4
@@ -392,6 +441,13 @@ func _load_engine_and_exhaust_assets() -> void:
 			lwav = _gen_v8_fallback_loop()
 		_lambo_band_players.append(_make_loop_player(lwav, _engine_bus_name, false))
 
+	_valhalla_band_players.clear()
+	for p in VALHALLA_BAND_PATHS:
+		var vwav := _load_looping_wav(p)
+		if vwav == null:
+			vwav = _gen_v8_fallback_loop()
+		_valhalla_band_players.append(_make_loop_player(vwav, _engine_bus_name, false))
+
 	var sub_wav := _load_looping_wav(SUB_EXHAUST_PATH)
 	if sub_wav == null:
 		sub_wav = _gen_v8_fallback_loop()
@@ -405,6 +461,18 @@ func _load_engine_and_exhaust_assets() -> void:
 		var sw := _load_oneshot_wav(p)
 		if sw != null:
 			_shift_bang_streams.append(sw)
+
+	_valhalla_bang_streams.clear()
+	for p in VALHALLA_BANG_PATHS:
+		var vbw := _load_oneshot_wav(p)
+		if vbw != null:
+			_valhalla_bang_streams.append(vbw)
+
+	_bmw_bang_streams.clear()
+	for p in BMW_BANG_PATHS:
+		var bbw := _load_oneshot_wav(p)
+		if bbw != null:
+			_bmw_bang_streams.append(bbw)
 
 	_flutter_player = AudioStreamPlayer.new()
 	_flutter_player.bus = _exhaust_bus_name
@@ -462,16 +530,30 @@ func _set_loop_active(p: AudioStreamPlayer, gain: float, pitch: float) -> void:
 
 
 func _get_current_profile() -> Dictionary:
-	return CAR_PROFILES.get(GameState.selected_car_id, CAR_PROFILES["ferrari_f8_lbwk"])
+	var pid: String = GameState.selected_car_id
+	match pid:
+		"huracan_falcon":
+			pid = "lamborghini_aventador"
+		"urus_absolut", "brabus_g700":
+			pid = "ferrari_f8_lbwk"
+		"subaru_wrx_sti":
+			pid = "bmw_m4_redeyes"
+	return CAR_PROFILES.get(pid, CAR_PROFILES["ferrari_f8_lbwk"])
 
 
-func _play_fx_stream(stream: AudioStreamWAV, gain: float, pitch: float) -> void:
+func _play_fx_stream(stream: AudioStreamWAV, gain: float, pitch: float, is_bang: bool = false) -> void:
 	if stream == null or _fx_pool.is_empty():
 		return
 	var master_vol := float(GameState.settings.get("master_volume", 0.85))
 	var eng_vol := float(GameState.settings.get("engine_volume", 0.80)) * master_vol
 	if eng_vol <= 0.01:
 		return
+	# Pops/Backfires knallen im Tunnel deutlich fetter: mehr Pegel, etwas
+	# tieferer Druck und ein zusaetzliches Slapback-Echo ueber den Exhaust-Bus.
+	if is_bang:
+		var tf := clampf(current_tunnel_factor, 0.0, 1.0)
+		gain *= 1.0 + tf * 0.85
+		pitch *= 1.0 - tf * 0.05
 	var p := _fx_pool[_fx_pool_idx]
 	_fx_pool_idx = (_fx_pool_idx + 1) % _fx_pool.size()
 	p.stream = stream
@@ -602,6 +684,23 @@ func play_repair_sound() -> void:
 	_play_fx_stream(_repair_stream, 0.78, 1.0)
 
 
+func _get_active_bang_streams(prof: Dictionary) -> Array[AudioStreamWAV]:
+	if str(prof.get("bang_bank", "")) == "valhalla" and not _valhalla_bang_streams.is_empty():
+		return _valhalla_bang_streams
+	if str(prof.get("bang_bank", "")) == "bmw" and not _bmw_bang_streams.is_empty():
+		return _bmw_bang_streams
+	return _shift_bang_streams
+
+
+func _is_valhalla_bang_profile(prof: Dictionary) -> bool:
+	return str(prof.get("bang_bank", "")) == "valhalla" and not _valhalla_bang_streams.is_empty()
+
+
+func _is_fully_tuned_selected_car() -> bool:
+	var cfg := GameState.get_current_car_config()
+	return int(cfg.get("engine_level", 1)) >= 4 and int(cfg.get("turbo_level", 1)) >= 4
+
+
 func play_shift_pop(is_downshift: bool = false, nitro_bang: bool = false) -> void:
 	var prof := _get_current_profile()
 	var c_pitch: float = float(prof.get("crackle_pitch", 1.0))
@@ -611,9 +710,11 @@ func play_shift_pop(is_downshift: bool = false, nitro_bang: bool = false) -> voi
 		# LOUD Backfire / Backshot EXCLUSIVELY when shifting while Nitro is firing!
 		last_shift_was_nitro_bang = true
 		_shift_cut_timer = 0.068
-		if not _shift_bang_streams.is_empty():
-			var st := _shift_bang_streams[randi() % _shift_bang_streams.size()]
-			_play_fx_stream(st, 0.86, randf_range(0.93, 1.08))
+		var bang_streams := _get_active_bang_streams(prof)
+		if not bang_streams.is_empty():
+			var st := bang_streams[randi() % bang_streams.size()]
+			var bang_mult := float(prof.get("bang_gain_mult", 1.0))
+			_play_fx_stream(st, 0.86 * bang_mult, randf_range(0.93, 1.08), true)
 		if target_car and target_car.visual_builder:
 			target_car.visual_builder.trigger_exhaust_pop_flame(1.35)
 	elif not is_downshift:
@@ -621,6 +722,18 @@ func play_shift_pop(is_downshift: bool = false, nitro_bang: bool = false) -> voi
 		_shift_cut_timer = 0.036
 		if _shift_soft_stream != null:
 			_play_fx_stream(_shift_soft_stream, 0.36, c_pitch * randf_range(0.94, 1.06))
+
+
+## Pop/Bang beim Schalten (Hoch- und Runterschalten) aus der jeweiligen Bang-Bank
+## (Valhalla-Aufnahme bzw. Shift-Bangs bei voll getunten Autos).
+func play_shift_bang(prof: Dictionary, gain: float) -> void:
+	var bang_streams := _get_active_bang_streams(prof)
+	if bang_streams.is_empty():
+		return
+	_shift_cut_timer = maxf(_shift_cut_timer, 0.045)
+	var st := bang_streams[randi() % bang_streams.size()]
+	var bang_mult := float(prof.get("bang_gain_mult", 1.0))
+	_play_fx_stream(st, gain * bang_mult, randf_range(0.94, 1.06), true)
 
 
 ## DSG-Bark: derselbe Burble, aber deutlich schneller und kurz — genau der
@@ -637,7 +750,7 @@ func play_dsg_shift_bark(strength: float = 1.0) -> void:
 	var c_pitch := lerpf(1.0, float(prof.get("crackle_pitch", 1.0)), 0.30)
 	_shift_bark_player.stream = _shift_bark_stream
 	_shift_bark_player.pitch_scale = clampf(
-		(1.62 + strength * 0.34 + randf_range(-0.05, 0.05)) * c_pitch, 1.45, 2.25)
+		(0.98 + strength * 0.12 + randf_range(-0.04, 0.04)) * c_pitch, 0.82, 1.30)
 	_shift_bark_player.volume_db = linear_to_db(
 		maxf(0.0001, clampf(0.58 * strength * eng_vol, 0.0, 0.85)))
 	_shift_bark_player.play()
@@ -656,7 +769,17 @@ func on_gear_shifted(new_gear: int) -> void:
 	if target_car.nitro_active and not is_down:
 		play_shift_pop(false, true)
 	elif is_down:
-		play_shift_pop(true, false)
+		# Runterschalten: Valhalla/F8 und voll getunte Autos knallen ebenfalls.
+		if _is_valhalla_bang_profile(prof):
+			play_shift_bang(prof, 0.55)
+		elif _is_fully_tuned_selected_car():
+			play_shift_bang(prof, 0.48)
+	elif _is_valhalla_bang_profile(prof):
+		# Valhalla/F8: serienmaessiger Pop/Bang bei jedem Hochschalten.
+		play_shift_bang(prof, 0.68)
+	elif _is_fully_tuned_selected_car():
+		# Voll getunte Autos (Motor + Twin-Turbo auf Stufe 4): Pops auch beim Schalten.
+		play_shift_bang(prof, 0.58)
 	elif target_car.throttle_input > 0.82 and target_car.rpm > 4600.0:
 		# Gänge voll durchgezogen und dann geschaltet -> kurzer, schneller DSG-Bark.
 		play_dsg_shift_bark(clampf((target_car.rpm - 3800.0) / 3200.0, 0.70, 1.25))
@@ -690,11 +813,11 @@ func _update_tunnel_reverb(dt: float) -> void:
 			matched_zone = city_builder.get_reverb_zone_at(target_car.global_position)
 
 		if not matched_zone.is_empty():
-			target_wet = clampf(float(matched_zone["wet"]), 0.36, 0.58)
-			target_room = clampf(float(matched_zone["room_size"]), 0.62, 0.90)
-			target_damp = clampf(float(matched_zone["damping"]), 0.12, 0.36)
-			# Tunnels & vaulted stone viaducts amplify enclosed acoustics loudly (+4.8..+5.5 dB)!
-			target_tunnel = 1.0 if target_wet >= 0.48 else 0.55
+			target_wet = clampf(float(matched_zone.get("wet", 0.36)), 0.30, 0.40)
+			target_room = clampf(float(matched_zone.get("room_size", 0.78)), 0.62, 0.82)
+			target_damp = clampf(float(matched_zone.get("damping", 0.24)), 0.18, 0.36)
+			# Tunnels & vaulted stone viaducts: dezent lauter, aber kein Hall-Brei.
+			target_tunnel = 1.0 if target_wet >= 0.34 else 0.55
 		else:
 			# 2. Automatic overhead roof raycast fallback (works under ANY canopy/overpass/tunnel!)
 			_roof_check_counter = (_roof_check_counter + 1) % 5
@@ -709,10 +832,11 @@ func _update_tunnel_reverb(dt: float) -> void:
 					var hit := space.intersect_ray(q)
 					_roof_overhead = not hit.is_empty()
 			if _roof_overhead:
-				target_wet = 0.48
-				target_room = 0.82
-				target_damp = 0.16
-				target_tunnel = 0.85
+				# Gleicher, dezenter Tunnel-Hall wie in den uebrigen Tunneln
+				target_wet = 0.36
+				target_room = 0.78
+				target_damp = 0.24
+				target_tunnel = 1.0
 
 	# Fast energetic attack when entering tunnel, lush echoing decay when bursting out!
 	var rate := 7.5 if target_wet > current_tunnel_reverb else 2.6
@@ -722,20 +846,33 @@ func _update_tunnel_reverb(dt: float) -> void:
 
 	# Enclosed concrete tunnel acoustic amplification -> noticeably LOUDER & RICHER inside tunnels!
 	if _engine_bus_idx >= 0:
-		AudioServer.set_bus_volume_db(_engine_bus_idx, current_tunnel_factor * 4.8)
+		AudioServer.set_bus_volume_db(_engine_bus_idx, current_tunnel_factor * 3.6)
 	if _exhaust_bus_idx >= 0:
-		AudioServer.set_bus_volume_db(_exhaust_bus_idx, current_tunnel_factor * 5.2)
+		AudioServer.set_bus_volume_db(_exhaust_bus_idx, current_tunnel_factor * 4.0)
 
 	if _engine_reverb:
 		_engine_reverb.dry = 1.0 # Keep 100% direct engine punch so tunnels NEVER sound quieter/distant!
 		_engine_reverb.wet = current_tunnel_reverb
 		_engine_reverb.room_size = lerpf(_engine_reverb.room_size, target_room, 1.0 - exp(-5.5 * dt))
 		_engine_reverb.damping = lerpf(_engine_reverb.damping, target_damp, 1.0 - exp(-5.5 * dt))
+	var tf := clampf(current_tunnel_factor, 0.0, 1.0)
 	if _fx_reverb:
 		_fx_reverb.dry = 1.0
-		_fx_reverb.wet = clampf(current_tunnel_reverb * 1.12 + 0.04, 0.06, 0.64)
-		_fx_reverb.room_size = lerpf(_fx_reverb.room_size, minf(0.94, target_room + 0.04), 1.0 - exp(-5.5 * dt))
-		_fx_reverb.damping = lerpf(_fx_reverb.damping, maxf(0.10, target_damp - 0.04), 1.0 - exp(-5.5 * dt))
+		_fx_reverb.wet = clampf(current_tunnel_reverb * 0.95 + 0.03, 0.05, 0.44)
+		_fx_reverb.room_size = lerpf(_fx_reverb.room_size, minf(0.84, target_room + 0.03), 1.0 - exp(-5.5 * dt))
+		_fx_reverb.damping = lerpf(_fx_reverb.damping, maxf(0.16, target_damp - 0.02), 1.0 - exp(-5.5 * dt))
+		_fx_reverb.predelay_msec = lerpf(_fx_reverb.predelay_msec, lerpf(28.0, 34.0, tf), 1.0 - exp(-5.5 * dt))
+		_fx_reverb.hipass = lerpf(_fx_reverb.hipass, lerpf(0.08, 0.06, tf), 1.0 - exp(-5.5 * dt))
+	# Tunnel-Slapback: im Tunnel deutlich praesent, mit kurzem Nachhallen der Pops.
+	if _fx_delay:
+		_fx_delay.dry = 1.0
+		_fx_delay.tap1_active = tf > 0.06
+		_fx_delay.tap1_level_db = lerpf(-45.0, -13.5, smoothstep(0.0, 0.85, tf))
+		_fx_delay.tap2_active = tf > 0.20
+		_fx_delay.tap2_level_db = lerpf(-45.0, -19.0, smoothstep(0.15, 1.0, tf))
+		_fx_delay.feedback_active = tf > 0.50
+		_fx_delay.feedback_level_db = lerpf(-45.0, -24.0, smoothstep(0.45, 1.0, tf))
+		_fx_delay.feedback_lowpass = lerpf(3800.0, 2400.0, tf)
 
 
 func _process(delta: float) -> void:
@@ -761,7 +898,8 @@ func _process(delta: float) -> void:
 		var has_turbo: bool = bool(prof["has_turbo"])
 
 		var rpm := target_car.rpm
-		var rpm_norm := clampf((rpm - 900.0) / 7600.0, 0.0, 1.08)
+		var redline_rpm := maxf(5000.0, float(target_car.redline_rpm))
+		var rpm_norm := clampf((rpm - 900.0) / maxf(4000.0, redline_rpm - 900.0), 0.0, 1.08)
 		var throttle := target_car.throttle_input
 		if target_car.nitro_active:
 			throttle = 1.0
@@ -794,7 +932,7 @@ func _process(delta: float) -> void:
 		_burble_soft_gain = lerpf(_burble_soft_gain, soft_target, 1.0 - exp(-soft_rate * dt))
 
 		var c_pitch := float(prof.get("crackle_pitch", 1.0))
-		var rpm_p := clampf((rpm - 2100.0) / 6000.0, 0.0, 1.0)
+		var rpm_p := clampf((rpm - 2100.0) / maxf(3000.0, redline_rpm - 2100.0), 0.0, 1.0)
 		_set_loop_active(_burble_soft_player, _burble_soft_gain,
 			clampf(lerpf(0.88, 1.22, rpm_p) * c_pitch, 0.70, 1.55))
 
@@ -825,9 +963,10 @@ func _process(delta: float) -> void:
 		var mech_mix: float = float(prof.get("mech_mix", 1.0))
 		var bank_pm: float = float(prof.get("bank_pitch_mult", 1.0))
 
-		_update_rpm_locked_bank(_f8_band_players, F8_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "f8" else 0.0, _smooth_load * shift_cut * eng_vol)
-		_update_rpm_locked_bank(_m4_band_players, M4_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "m4" else 0.0, _smooth_load * shift_cut * eng_vol)
-		_update_rpm_locked_bank(_lambo_band_players, LAMBO_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "lambo" else 0.0, _smooth_load * shift_cut * eng_vol)
+		_update_rpm_locked_bank(_f8_band_players, F8_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "f8" else 0.0, _smooth_load * shift_cut * eng_vol, redline_rpm)
+		_update_rpm_locked_bank(_m4_band_players, M4_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "m4" else 0.0, _smooth_load * shift_cut * eng_vol, redline_rpm)
+		_update_rpm_locked_bank(_lambo_band_players, LAMBO_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "lambo" else 0.0, _smooth_load * shift_cut * eng_vol, redline_rpm)
+		_update_rpm_locked_bank(_valhalla_band_players, VALHALLA_BAND_RPMS, rpm, bank_pm, bank_mix if bank_id == "valhalla" else 0.0, _smooth_load * shift_cut * eng_vol, redline_rpm)
 
 		# 2. Equal-power 6-band real recorded multi-RPM engine crossfade (unused bands hard-stopped -> ZERO leak!)
 		var band_count := _band_players.size()
@@ -849,7 +988,7 @@ func _process(delta: float) -> void:
 
 		# Twin-turbo spool whine (hard-stopped when off-boost!)
 		var turbo_base: float = float(prof["turbo_gain"])
-		var boost := clampf((rpm - 2800.0) / 5400.0, 0.0, 1.0) * throttle
+		var boost := clampf((rpm - 2800.0) / maxf(3000.0, redline_rpm - 2800.0), 0.0, 1.0) * throttle
 		var turbo_gain := boost * turbo_base * eng_vol * (1.35 if target_car.nitro_active else 1.0)
 		_set_loop_active(_turbo_player, turbo_gain, lerpf(0.75, 2.45, clampf(rpm_norm * 0.8 + throttle * 0.25, 0.0, 1.15)))
 
@@ -886,6 +1025,8 @@ func _process(delta: float) -> void:
 			_set_loop_active(mp, 0.0, 1.0)
 		for lp in _lambo_band_players:
 			_set_loop_active(lp, 0.0, 1.0)
+		for vp in _valhalla_band_players:
+			_set_loop_active(vp, 0.0, 1.0)
 		_set_loop_active(_sub_player, 0.0, 1.0)
 		_set_loop_active(_turbo_player, 0.0, 1.0)
 		_set_loop_active(_screech_player, 0.0, 1.0)
@@ -915,13 +1056,14 @@ func _update_rpm_locked_bank(
 	rpm: float,
 	pitch_mult: float,
 	mix: float,
-	gain_scale: float
+	gain_scale: float,
+	redline_rpm: float = 9000.0
 ) -> void:
 	if mix <= 0.001 or players.is_empty():
 		for p in players:
 			_set_loop_active(p, 0.0, 1.0)
 		return
-	var rpm_clamped := clampf(rpm, 900.0, 8900.0)
+	var rpm_clamped := clampf(rpm, 900.0, maxf(10000.0, redline_rpm * 1.25))
 	var cnt := players.size()
 	for i in range(cnt):
 		var center_rpm: float = band_rpms[i]
@@ -943,7 +1085,7 @@ func _update_rpm_locked_bank(
 		if i < cnt - 1:
 			w *= 1.0 - smoothstep(mid_hi - t_hi, mid_hi + t_hi, rpm_clamped)
 		var pitch := clampf((rpm_clamped / center_rpm) * pitch_mult, 0.50, 2.25)
-		var presence := lerpf(0.78, 1.24, clampf((rpm_clamped - 2400.0) / 5600.0, 0.0, 1.0))
+		var presence := lerpf(0.78, 1.24, clampf((rpm_clamped - 2400.0) / maxf(3000.0, redline_rpm - 2400.0), 0.0, 1.0))
 		var g := w * mix * 0.62 * presence * gain_scale
 		_set_loop_active(players[i], g, pitch)
 

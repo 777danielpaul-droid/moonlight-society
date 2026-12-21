@@ -127,8 +127,10 @@ func _bench(base: Array, n: int) -> Dictionary:
 		f.close()
 	# 5b. Schrittweises Speichern (laufender Betrieb): Kosten pro Frame und Gleichheit zum vollstaendigen Speichern
 	var blocking_text := FileAccess.get_file_as_string(TEST_SAVE)
-	sim.begin_async_save()
 	var as_t := PackedFloat64Array()
+	var tb := Time.get_ticks_usec()
+	sim.begin_async_save()
+	as_t.append(_ms(tb)) # der Start (Log + Sozialnetz serialisieren) zaehlt als eigener Frame
 	var guard := 0
 	while guard < 100000:
 		var ta := Time.get_ticks_usec()
@@ -244,6 +246,16 @@ func _run() -> int:
 		_log("%4d | %6.2f / %6.2f | %6.2f | %6.2f | %7.2f | %7.1f | %7.0f | %7.1f | %6.1f" % [
 			int(r["n"]), float(r["step_avg"]), float(r["step_p99"]), float(r["gos_avg"]), float(r["rep"]),
 			float(r["refresh"]), float(r["save"]), float(r["kb"]), float(r["load"]), float(r["mem"])])
+	_log("")
+	_log("Schrittweises Speichern (Autosave im Spiel, 32 Buerger pro Frame):")
+	_log("NPCs | Frames | schlimmster Frame | vollstaendiges Speichern | Inhalt identisch")
+	var save_same := true
+	for r in rows:
+		if not bool(r["as_same"]):
+			save_same = false
+		_log("%4d | %6d | %7.2f ms | %7.1f ms | %s" % [int(r["n"]), int(r["as_frames"]), float(r["as_max"]), float(r["save"]),
+			"JA" if bool(r["as_same"]) else "NEIN (FEHLER)"])
+	_log("Speicher-Gleichheits-Check: %s" % ("BESTANDEN" if save_same else "FEHLGESCHLAGEN"))
 	_log("")
 	_log("Einschaetzung (Richtwerte: Schritt < 1 ms gut, Tagesplan < 1 ms gut, Speichern < 20 ms gut):")
 	for r in rows:

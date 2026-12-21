@@ -391,24 +391,27 @@ func _build_settings_screen() -> void:
 	w_btn.pressed.connect(func(): weather_cycle_requested.emit())
 	tw_row.add_child(w_btn)
 
-	# Scalable Apple Silicon Graphics Quality Preset (HOCH / MITTEL / NIEDRIG)
+	# Grafik-Preset: AUTO (passt sich an Hardware und gemessene Leistung an) / HOCH / MITTEL / NIEDRIG
 	var q_row := HBoxContainer.new()
 	vb.add_child(q_row)
-	var q_lbl := UITheme.make_label("Grafik-Preset (Apple Silicon)", 14, Color.WHITE)
+	var q_lbl := UITheme.make_label("Grafik-Preset", 14, Color.WHITE)
 	q_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	q_row.add_child(q_lbl)
 	var q_btn := Button.new()
-	q_btn.custom_minimum_size = Vector2(126, 32)
-	var q_map := {"low": "NIEDRIG", "medium": "MITTEL", "high": "HOCH"}
-	var cur_q := str(GameState.settings.get("graphics_quality", "high"))
-	q_btn.text = str(q_map.get(cur_q, "HOCH"))
+	q_btn.custom_minimum_size = Vector2(160, 32)
+	var q_map := {"auto": "AUTO", "low": "NIEDRIG", "medium": "MITTEL", "high": "HOCH"}
+	var q_text := func(q: String) -> String:
+		if q == "auto":
+			return "AUTO (%s)" % str(q_map.get(GameState.effective_graphics_quality(), "HOCH"))
+		return str(q_map.get(q, "HOCH"))
+	q_btn.text = q_text.call(str(GameState.settings.get("graphics_quality", "auto")))
 	UITheme.style_button(q_btn, UITheme.COL_CYAN, 13)
 	q_btn.pressed.connect(func():
-		var order: Array[String] = ["high", "medium", "low"]
-		var idx := order.find(str(GameState.settings.get("graphics_quality", "high")))
+		var order: Array[String] = ["auto", "high", "medium", "low"]
+		var idx := order.find(str(GameState.settings.get("graphics_quality", "auto")))
 		var nxt := order[(idx + 1) % order.size()]
 		GameState.update_setting("graphics_quality", nxt)
-		q_btn.text = str(q_map.get(nxt, "HOCH"))
+		q_btn.text = q_text.call(nxt)
 	)
 	q_row.add_child(q_btn)
 

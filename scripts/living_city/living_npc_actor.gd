@@ -41,6 +41,33 @@ var _is_indoors: bool = false
 var ctrl_active: bool = false
 var ctrl_pose: StringName = VrmRig.POSE_IDLE
 
+## Anreise / Abreise zu Fuss (gesteuert von NPCTransit): der Actor laeuft einen Pfad ab, statt zu (ver)schwinden.
+signal walk_finished(mode: StringName)
+var _walk_active: bool = false
+var _walk_pts: PackedVector3Array = PackedVector3Array()
+var _walk_i: int = 0
+var _walk_speed: float = 1.8
+var _walk_mode: StringName = &""
+var _body_rid: RID
+var _knock: NPCKnockdown   # Fahrzeug-Treffer: wegschleudern, hinfallen, aufstehen
+
+## Haltung gegenueber dem Spieler (siehe GossipSystem): vom WorldDirector gesetzt, hier nur Darstellung.
+var social_stage: String = "neutral"
+var _social_avoids: bool = false
+var _social_ignores: bool = false
+
+## Emoji-Blase und Geste (siehe EmoteBubble / SocialBridge).
+var _emote: EmoteBubble
+var _emote_seq: int = 0
+var _gesture_left: float = 0.0
+var _gesture_face: Vector3 = Vector3.ZERO
+
+## Sprechblase (Gerede, Reaktionen).
+var _bubble: Label3D
+var _bubble_text: String = ""
+var _bubble_left: float = 0.0
+var _bubble_delay: float = 0.0
+
 
 func setup(def: Dictionary, spawn_pos: Vector3, indoors: bool, activity: String) -> void:
 	add_to_group("living_npc_actors")
@@ -63,8 +90,9 @@ func _build_collision_body() -> void:
 	var body := AnimatableBody3D.new()
 	body.name = "NPCCollision"
 	body.sync_to_physics = false
-	body.collision_layer = 1
-	body.collision_mask = 1
+	# Eigene NPC-Schicht: Autos (Maske 1) stossen nicht daran an, das Wegschleudern uebernimmt NPCKnockdown.
+	body.collision_layer = NPCKnockdown.NPC_LAYER
+	body.collision_mask = 0
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.36
@@ -73,12 +101,87 @@ func _build_collision_body() -> void:
 	col.position = Vector3(0.0, 0.88, 0.0)
 	body.add_child(col)
 	add_child(body)
+	_body_rid = body.get_rid()
+	_knock = NPCKnockdown.new()
+	add_child(_knock)
+	_knock.setup(self)
+
+
+## Laeuft der Actor gerade an/ab (zu Fuss oder im Auto), darf er nicht an den neuen Ort teleportiert werden.
+func in_transit() -> bool:
+	return _walk_active or ctrl_active or is_knocked()
+
+
+func is_indoors() -> bool:
+	return _is_indoors
+
+
+## Laeuft den Pfad "pts" ab (Weltpunkte). Danach kommt walk_finished(mode); dann uebernimmt wieder das normale Verhalten.
+func start_walk(pts: PackedVector3Array, speed: float, mode: StringName) -> void:
+	if pts.is_empty():
+		return
+	_walk_pts = pts
+	_walk_i = 0
+	_walk_speed = speed
+	_walk_mode = mode
+	_walk_active = true
+
+
+func stop_walk() -> void:
+	_walk_active = false
+
+
+## Ein Schritt auf dem Pfad. Gibt true zurueck, solange der Actor sich bewegt.
+func _step_walk(dt: float) -> bool:
+	if _walk_i >= _walk_pts.size():
+		_walk_active = false
+		walk_finished.emit(_walk_mode)
+		return false
+	var tgt := _walk_pts[_walk_i]
+	var to := tgt - global_position
+	to.y = 0.0
+	var dist := to.length()
+	if dist < 0.4:
+		_walk_i += 1
+		if _walk_i >= _walk_pts.size():
+			_walk_active = false
+			walk_finished.emit(_walk_mode)
+			return false
+		return true
+	var dir := to / dist
+	var np := global_position + dir * minf(dist, _walk_speed * dt)
+	np.y = lerpf(global_position.y, _ground_y_at(np, global_position.y), 0.35)
+	global_position = np
+	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 1.0 - exp(-8.0 * dt))
+	return true
+
+
+func _ground_y_at(p: Vector3, fallback: float) -> float:
+	var w := get_world_3d()
+	if w == null:
+		return fallback
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(p.x, fallback + 1.0, p.z),
+		Vector3(p.x, fallback - 2.5, p.z)
+	)
+	var exclude: Array[RID] = []
+	if _body_rid.is_valid():
+		exclude.append(_body_rid)
+	q.exclude = exclude
+	var hit := w.direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return fallback
+	return float((hit["position"] as Vector3).y)
 
 
 func set_schedule_target(new_pos: Vector3, indoors: bool, activity: String) -> void:
 	_home_spot = new_pos
 	_is_indoors = indoors
 	current_activity = activity
+	if in_transit():
+		_wander_target = new_pos
+		_refresh_tag()
+		return
 	if global_position.distance_to(new_pos) > 18.0:
 		global_position = new_pos
 		_wander_target = new_pos
@@ -110,9 +213,18 @@ func _refresh_tag() -> void:
 		else:
 			_tag.text = "%s · %s%s" % [str(npc_def["name"]), str(npc_def["role"]), rel_str]
 			_tag.modulate = Color(0.92, 0.94, 1.0)
+			var rank := GossipSystem.stage_rank(social_stage)
+			if rank >= 3:
+				_tag.modulate = Color(1.0, 0.45, 0.42)
+			elif rank == 2:
+				_tag.modulate = Color(1.0, 0.74, 0.52)
 
 
 func update_actor(dt: float, player_pos: Vector3) -> void:
+	_update_bubble(dt)
+	if _knock != null and _knock.is_active():
+		_knock.tick(dt)
+		return
 	if ctrl_active:
 		_update_controlled(dt)
 		return
@@ -123,7 +235,9 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 	var moving := false
 	var talking := false
 	var chatting := _chat_left > 0.0 and chat_focus != null and is_instance_valid(chat_focus)
-	if chatting:
+	if _walk_active:
+		moving = _step_walk(dt)
+	elif chatting:
 		_chat_left -= dt
 		var to_c := _chat_stand - global_position
 		to_c.y = 0.0
@@ -137,7 +251,18 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 			if to_f.length_squared() > 0.04:
 				rotation.y = lerp_angle(rotation.y, atan2(to_f.x, to_f.z), 1.0 - exp(-7.0 * dt))
 			talking = true
-	elif dist_p > 4.2 and active_event_badge == "":
+	elif _social_avoids and dist_p < 7.5 and active_event_badge == "":
+		# Haelt bewusst Abstand zum Spieler (bleibt aber im Umkreis seines Platzes).
+		var away := global_position - player_pos
+		away.y = 0.0
+		if away.length_squared() < 0.01:
+			away = Vector3.RIGHT
+		away = away.normalized()
+		if global_position.distance_to(_home_spot) < 16.0:
+			global_position += away * 1.55 * dt
+		rotation.y = lerp_angle(rotation.y, atan2(away.x, away.z), 1.0 - exp(-6.0 * dt))
+		moving = true
+	elif (dist_p > 4.2 or _social_ignores) and active_event_badge == "":
 		_wander_timer -= dt
 		if _wander_timer <= 0.0:
 			_wander_timer = randf_range(3.5, 7.5)
@@ -162,7 +287,7 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 			var wyaw := atan2(to_w.x, to_w.z)
 			rotation.y = lerp_angle(rotation.y, wyaw, 1.0 - exp(-6.0 * dt))
 			moving = true
-	elif dist_p < 9.5:
+	elif dist_p < 9.5 and not _social_ignores:
 		# Face player naturally & give a friendly wave if they have an active event/concern!
 		var to_p := player_pos - global_position
 		to_p.y = 0.0
@@ -182,6 +307,14 @@ func update_actor(dt: float, player_pos: Vector3) -> void:
 				_body_root.position.y += absf(sin(_phase * 6.5)) * 0.035
 			_body_root.rotation.z = lerpf(_body_root.rotation.z, want_roll, 0.2)
 			_body_root.rotation.x = lerpf(_body_root.rotation.x, want_pitch, 0.2)
+	if _gesture_left > 0.0:
+		_gesture_left -= dt
+		if not moving:
+			talking = true  # gestikuliert (POSE_TALK) und dreht sich dem Ziel zu
+			var to_g := _gesture_face - global_position
+			to_g.y = 0.0
+			if to_g.length() > 0.1:
+				rotation.y = lerp_angle(rotation.y, atan2(to_g.x, to_g.z), 1.0 - exp(-7.0 * dt))
 	_vrm_update_pose(moving, talking, dt)
 	if moving:
 		var sw := sin(_phase * 6.5) * 0.42
@@ -226,8 +359,112 @@ func set_body_enabled(on: bool) -> void:
 	var body := get_node_or_null("NPCCollision") as CollisionObject3D
 	if body == null:
 		return
-	body.collision_layer = 1 if on else 0
-	body.collision_mask = 1 if on else 0
+	body.collision_layer = NPCKnockdown.NPC_LAYER if on else 0
+	body.collision_mask = 0
+
+
+## Wurde vom Auto getroffen und fliegt / liegt / steht gerade auf (NPCKnockdown).
+func is_knocked() -> bool:
+	return _knock != null and _knock.is_active()
+
+
+func get_body_root() -> Node3D:
+	return _body_root
+
+
+func get_model_base_y() -> float:
+	return _model_base_y
+
+
+## Pose des VRM-Skeletts setzen (fuer NPCKnockdown); ohne Skelett passiert nichts.
+func update_rig_pose(pose: StringName, t: float, dt: float) -> void:
+	if _rig.is_ready():
+		_rig.update(pose, t, dt)
+
+
+func is_body_enabled() -> bool:
+	var body := get_node_or_null("NPCCollision") as CollisionObject3D
+	return body != null and body.collision_layer != 0
+
+
+## Haltung aus dem Geruechte-System uebernehmen (aendert Verhalten und Namensschild).
+func set_social_stage(stage: String) -> void:
+	if stage == social_stage:
+		return
+	social_stage = stage
+	var rank := GossipSystem.stage_rank(stage)
+	_social_avoids = rank == 2 or rank == 3   # meidet / ignoriert: geht auf Abstand
+	_social_ignores = rank == 3               # schaut nicht mehr zum Spieler
+	_refresh_tag()
+
+
+## Kleine Emoji-Blase ueber dem Kopf ("beschimpft" oder winkt). delay = Verzoegerung in Sekunden.
+## Die neueste Reaktion gewinnt: eine noch ausstehende, verzoegerte Blase verfaellt, sobald eine neuere kommt.
+func emote(emoji: String, secs: float = 2.8, tint: Color = Color(1, 1, 1, 0.96), delay: float = 0.0) -> void:
+	_emote_seq += 1
+	if delay > 0.0:
+		var mine := _emote_seq
+		get_tree().create_timer(delay).timeout.connect(func() -> void:
+			if is_instance_valid(self) and is_inside_tree() and mine == _emote_seq:
+				_emote_now(emoji, secs, tint))
+		return
+	_emote_now(emoji, secs, tint)
+
+
+func _emote_now(emoji: String, secs: float, tint: Color) -> void:
+	if _emote == null:
+		_emote = EmoteBubble.new()
+		_emote.position = Vector3(0.0, 2.32, 0.0)
+		add_child(_emote)
+	_emote.pop(emoji, secs, tint)
+
+
+## Dreht sich zu "face_pos" und gestikuliert "secs" Sekunden (Winken, Schimpfen, Reden).
+func gesture(secs: float, face_pos: Vector3) -> void:
+	_gesture_left = maxf(_gesture_left, secs)
+	_gesture_face = face_pos
+
+
+## Sprechblase ueber dem Kopf (z. B. Gerede, das der Spieler mithoert). delay = Verzoegerung in Sekunden.
+func say(text: String, secs: float = 5.0, delay: float = 0.0) -> void:
+	_bubble_text = text
+	_bubble_left = secs
+	_bubble_delay = delay
+	if delay <= 0.0:
+		_show_bubble()
+
+
+func _show_bubble() -> void:
+	if _bubble == null:
+		_bubble = Label3D.new()
+		_bubble.font_size = 30
+		_bubble.pixel_size = 0.0042
+		_bubble.outline_size = 8
+		_bubble.outline_modulate = Color(0.03, 0.04, 0.08)
+		_bubble.modulate = Color(1.0, 0.96, 0.82)
+		_bubble.position = Vector3(0.0, 2.72, 0.0)
+		_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_bubble.width = 560.0
+		_bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_bubble.visibility_range_end = 42.0
+		add_child(_bubble)
+	_bubble.text = _bubble_text
+	_bubble.visible = true
+
+
+func _update_bubble(dt: float) -> void:
+	if _bubble_text == "":
+		return
+	if _bubble_delay > 0.0:
+		_bubble_delay -= dt
+		if _bubble_delay <= 0.0:
+			_show_bubble()
+		return
+	_bubble_left -= dt
+	if _bubble_left <= 0.0:
+		_bubble_text = ""
+		if _bubble:
+			_bubble.visible = false
 
 
 func set_tag_visible(on: bool) -> void:

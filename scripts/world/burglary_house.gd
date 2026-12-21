@@ -4,6 +4,10 @@ extends Node3D
 ## zerbrechlichen Scheiben und durchsuchbarer Beute (Einbrecher-Spielchen).
 ## Bewusst als einzelnes, abgeschlossenes Modul - der Rest der Stadt bleibt unberuehrt.
 
+## Optionaler Beobachter fuer Einbruchsereignisse: Callable(kind: String "smash"|"loot", position: Vector3).
+## Der SocialBridge macht daraus Vorfaelle mit Augenzeugen.
+static var event_hook: Callable = Callable()
+
 const W := 14.0          # Breite (X)
 const D := 12.0          # Tiefe (Z)
 const H := 3.4           # Geschosshoehe (nur Erdgeschoss im Prototyp)
@@ -213,6 +217,8 @@ func smash_window(idx: int) -> void:
 		return
 	w["broken"] = true
 	var pane: MeshInstance3D = w["pane"]
+	if event_hook.is_valid():
+		event_hook.call("smash", pane.global_position)
 	pane.visible = false
 	var col: CollisionShape3D = w["col"]
 	if is_instance_valid(col):
@@ -352,6 +358,8 @@ func do_action(action: Dictionary) -> Dictionary:
 		if is_instance_valid(tag):
 			tag.visible = false
 		GameState.add_reward(int(l["cash"]), int(l["xp"]))
+		if event_hook.is_valid():
+			event_hook.call("loot", node.global_position if is_instance_valid(node) else global_position)
 		return {"text": "BEUTE GESICHERT: $%d" % int(l["cash"]), "color": Color(0.5, 1.0, 0.7)}
 	if str(action["kind"]) == "smash":
 		smash_window(int(action["index"]))

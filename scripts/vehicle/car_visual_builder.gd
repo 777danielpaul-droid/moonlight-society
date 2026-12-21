@@ -1,19 +1,17 @@
 class_name CarVisualBuilder
 extends Node3D
 ## High-poly realistic supercar visual builder for Moonlight Society.
-## Zero low-poly models — uses 3 real high-detail 3D supercar GLBs:
+## Zero low-poly models — uses real high-detail 3D car GLBs:
 ## 1. Ferrari F8 Tributo LBWK (ferrari_godot.glb — 51 meshes, live dark purple metallic,
 ##    glowing toxic green rims, black tinted glass, wide stance + sculpted Liberty Walk
 ##    carbon front splitter, canards, side skirts, rear diffuser & swan-neck GT wing).
 ## 2. Lamborghini Aventador SVJ (lamborghini_aventador.glb — full showroom V12 hypercar
 ##    with live paint, rim colors, steering/spinning wheel hubs, glass & glowing lights).
-## 3. Nissan GT-R R35 Midnight (nissan_gtr.glb — real CAD GT-R R35 with metallic paint,
-##    quad glowing ring taillights, LED headlights & carbon GT aero).
 
 const FERRARI_GLB := "res://assets/models/ferrari/ferrari_f8_real.glb"
 const BMW_M4_GLB := "res://assets/models/cars_realistic/bmw_m4_redeyes.glb"
 const AVENTADOR_GLB := "res://assets/models/cars_realistic/lamborghini_aventador.glb"
-const GTR_GLB := "res://assets/models/cars_realistic/nissan_gtr.glb"
+const VALHALLA_GLB := "res://assets/models/cars_realistic/aston_martin_valhalla_concept_2019.glb"
 const PEUGEOT_106_GLB := "res://assets/models/story/peugeot_106_rallye.glb"
 const E_SCOOTER_GLB := "res://assets/models/story/e_scooter.glb"
 
@@ -79,9 +77,53 @@ var _brake_disc_mat: StandardMaterial3D
 var _headlight_mat: StandardMaterial3D
 var _is_player_rig: bool = true
 var _has_native_suspension_wheels: bool = false
+var _wheel_spin_scale: float = 1.0 # 0.35 / echter Radradius (Controller rechnet mit 0.35 m)
+var _built_rim_style: String = "stock"
+var _rim_mounts: Array[Node3D] = []
+var _wheel_fits: Array = [] # pro Rad: Messwerte fuer die Felgenmontage (_capture_wheel_fits)
+var _rim_stock_surfaces: Array = []
+var _rim_hidden_mat: ShaderMaterial
+static var _rim_mesh_cache: Dictionary = {}
+
+
+# Vorgebackene Autos (_werkzeuge/bake_cars2.gd): <id>_body.scn + <id>_wheel_0..3.res (FL, FR, RL, RR).
+# paint/carbon/glass/tail = exakte Materialnamen der Karosserie, die durch Spielmaterialien ersetzt werden.
+const BAKED_DIR := "res://assets/models/cars_baked/"
+const BAKED_CARS: Dictionary = {
+	"subaru_wrx_sti": {
+		"paint": ["wrxM_CarPaint_Max1", "wrxM_CarPaintNormal_Max1"],
+		"carbon": ["wrxM_CarPaint_Trim_CarbonA_Max1"],
+		"glass": ["wrxM_Glass_WindowFront_Low1", "wrxM_Glass_WindowSurroundFront_Low1"],
+		"tail": ["wrxM_LightGlass_Red_Low1"],
+		"eye": Vector3(-0.36, 1.12, 0.10),
+	},
+	"huracan_falcon": {
+		"paint": ["Material.001", "Material.005"],
+		"carbon": [],
+		"glass": [],
+		"tail": [],
+		"eye": Vector3(-0.34, 0.98, 0.05),
+	},
+	"brabus_g700": {
+		"paint": ["bodypaint.001", "bodypaint.002", "bodypaint.003"],
+		"carbon": ["m_carbon_a_0.002", "m_carbon_a.002"],
+		"glass": ["ExtWindowsGlass.002", "ExtWindowsGlass_1.002", "ExtWindowsGlass_0.002"],
+		"tail": [],
+		"eye": Vector3(-0.40, 1.62, 0.15),
+	},
+	"urus_absolut": {
+		"paint": ["Material", "BlackPaint"],
+		"carbon": [],
+		"glass": ["glass", "Vitres"],
+		"tail": ["Light_RED"],
+		"eye": Vector3(-0.38, 1.28, 0.10),
+	},
+}
 
 
 static func get_glb_path_for_car(car_id: String) -> String:
+	if BAKED_CARS.has(car_id):
+		return BAKED_DIR + car_id + "_body.scn"
 	match car_id:
 		"e_scooter":
 			return E_SCOOTER_GLB
@@ -91,14 +133,17 @@ static func get_glb_path_for_car(car_id: String) -> String:
 			return BMW_M4_GLB
 		"lamborghini_aventador":
 			return AVENTADOR_GLB
-		"gtr_r35_midnight":
-			return GTR_GLB
+		"aston_martin_valhalla":
+			return VALHALLA_GLB
 		_:
 			return FERRARI_GLB
 
 
 static func start_background_preload() -> void:
-	for path in [E_SCOOTER_GLB, PEUGEOT_106_GLB, FERRARI_GLB, BMW_M4_GLB, AVENTADOR_GLB, GTR_GLB]:
+	var paths: Array = [E_SCOOTER_GLB, PEUGEOT_106_GLB, FERRARI_GLB, BMW_M4_GLB, AVENTADOR_GLB, VALHALLA_GLB]
+	for bid in BAKED_CARS.keys():
+		paths.append(BAKED_DIR + str(bid) + "_body.scn")
+	for path in paths:
 		if not _scene_cache.has(path) and not _threaded_started.has(path):
 			if ResourceLoader.load_threaded_request(path, "PackedScene") == OK:
 				_threaded_started[path] = true
@@ -137,12 +182,17 @@ static func _get_packed_scene(path: String) -> PackedScene:
 
 
 func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> void:
+	# Spieler-exklusive Autos (catalog "player_only") bekommen nie ein NPC/Traffic/Polizei-Fahrzeug:
+	# jeder Nicht-Spieler-Aufruf faellt auf den BMW M4 zurueck.
+	if not is_player and bool(GameState.CAR_CATALOG.get(car_id, {}).get("player_only", false)):
+		push_warning("CarVisualBuilder: '%s' ist Spieler-exklusiv, NPC-Aufruf -> BMW M4" % car_id)
+		car_id = "bmw_m4_redeyes"
 	var bodykit: String = str(config.get("bodykit", "lbwk_widebody"))
 	var spoiler: String = str(config.get("spoiler", "lbwk_gt_wing"))
 	var underglow_key: String = str(config.get("underglow", "violet"))
 
 	# Pure high-poly models unaffected by bodykit mesh changes
-	var effective_bodykit: String = "pure" if (car_id == "ferrari_f8_lbwk" or car_id == "bmw_m4_redeyes" or car_id == "peugeot_106_rallye" or car_id == "e_scooter") else bodykit
+	var effective_bodykit: String = "pure" if (car_id == "ferrari_f8_lbwk" or car_id == "bmw_m4_redeyes" or car_id == "peugeot_106_rallye" or car_id == "e_scooter" or car_id == "aston_martin_valhalla" or BAKED_CARS.has(car_id)) else bodykit
 
 	# Fast-path: in-place live material/spoiler/underglow update (< 0.2ms, zero GLB rebuild!)
 	if chassis_root != null and is_instance_valid(chassis_root) and car_id == _built_car_id and effective_bodykit == _built_bodykit and is_player == _built_is_player:
@@ -151,6 +201,9 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 		if spoiler != _built_spoiler:
 			_built_spoiler = spoiler
 			_rebuild_spoiler_node(spoiler, car_id)
+		var wanted_rim: String = _normalize_rim_style(str(config.get("rim_style", "stock")))
+		if wanted_rim != _built_rim_style:
+			_apply_rim_style(wanted_rim)
 		return
 
 	# Preserve existing dents & scratches per car across Garage visits until repaired at a workshop!
@@ -165,12 +218,17 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 	_has_native_suspension_wheels = false
 	_wheel_spin_axis = "x"
 	_wheel_spin_sign = 1.0
+	_wheel_spin_scale = 1.0
 
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
 	wheel_pivots.clear()
 	wheel_spinners.clear()
+	_rim_mounts.clear()
+	_wheel_fits.clear()
+	_rim_stock_surfaces.clear()
+	_built_rim_style = "stock"
 	headlight_spots.clear()
 	_headlight_beams.clear()
 	_headlight_halos.clear()
@@ -209,10 +267,13 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 			_build_real_bmw_m4()
 		"lamborghini_aventador":
 			_build_real_aventador(bodykit)
-		"gtr_r35_midnight":
-			_build_real_gtr(bodykit)
+		"aston_martin_valhalla":
+			_build_real_valhalla()
 		_:
-			_build_real_ferrari_lbwk(bodykit)
+			if BAKED_CARS.has(car_id):
+				_build_baked_car(car_id)
+			else:
+				_build_real_ferrari_lbwk(bodykit)
 
 	_spoiler_root = Node3D.new()
 	_spoiler_root.name = "SpoilerRoot"
@@ -225,6 +286,10 @@ func build_car(car_id: String, config: Dictionary, is_player: bool = true) -> vo
 		_build_damage_visual_rig(is_player, config)
 	else:
 		_build_scooter_lights()
+
+	# Felgen-Design aus der Garage auf die Raeder stecken (Serie = nichts tun)
+	_capture_wheel_fits()
+	_apply_rim_style(str(config.get("rim_style", "stock")))
 
 	if is_player:
 		var ug_info: Dictionary = GameState.UNDERGLOW_OPTIONS.get(
@@ -329,6 +394,8 @@ func _build_native_cabin_lighting_and_hud(car_id: String, ug_col: Color) -> void
 		hud_pos = Vector3(-0.37, 1.015, -0.70)
 	elif car_id == "lamborghini_aventador":
 		hud_pos = Vector3(-0.37, 0.910, -0.78)
+	elif car_id == "aston_martin_valhalla":
+		hud_pos = Vector3(-0.29, 0.905, -0.80)
 
 	_native_dash_cluster = Node3D.new()
 	_native_dash_cluster.name = "WindshieldHUD"
@@ -406,12 +473,13 @@ func update_cockpit_live(
 	gear: int,
 	forward_speed: float,
 	nitro_amount: float,
-	nitro_active: bool
+	nitro_active: bool,
+	redline_rpm: float = 9000.0
 ) -> void:
 	if not _cockpit_view_active:
 		return
 	if cockpit_rig and cockpit_rig.visible:
-		cockpit_rig.update_cockpit(dt, steer_angle, rpm, speed_kmh, gear, forward_speed, nitro_amount, nitro_active)
+		cockpit_rig.update_cockpit(dt, steer_angle, rpm, speed_kmh, gear, forward_speed, nitro_amount, nitro_active, redline_rpm)
 		return
 
 	# Native 3D interior live updates: rotating real steering wheel purely around its tilted column axis!
@@ -420,8 +488,9 @@ func update_cockpit_live(
 		_native_steering_pivot.basis = Basis.from_euler(_native_steering_base_rot) * Basis(Vector3(0.0, 0.0, 1.0), _smooth_native_steer)
 
 	_shift_led_flash += dt * 18.0
-	var rpm_ratio := clampf((rpm - 4800.0) / 3600.0, 0.0, 1.0)
-	var redline := rpm > 8000.0 and sin(_shift_led_flash) > 0.0
+	var redline_base := maxf(3000.0, redline_rpm)
+	var rpm_ratio := clampf((rpm - redline_base * 0.56) / maxf(1000.0, redline_base * 0.40), 0.0, 1.0)
+	var redline := rpm > redline_base * 0.94 and sin(_shift_led_flash) > 0.0
 	for i in range(_native_shift_leds.size()):
 		var thr := float(i + 1) / float(_native_shift_leds.size() + 1)
 		var lit := (rpm_ratio >= thr) or redline
@@ -440,7 +509,7 @@ func update_cockpit_live(
 		_native_speed_lbl.text = "%d" % int(roundf(speed_kmh))
 	if _native_gear_lbl:
 		_native_gear_lbl.text = "R" if forward_speed < -1.0 else ("N" if speed_kmh < 2.0 else str(gear))
-		_native_gear_lbl.modulate = Color(1.0, 0.20, 0.52, 0.96) if rpm > 7700.0 else Color(0.0, 0.96, 1.0, 0.95)
+		_native_gear_lbl.modulate = Color(1.0, 0.20, 0.52, 0.96) if rpm > redline_base * 0.86 else Color(0.0, 0.96, 1.0, 0.95)
 
 
 func trigger_exhaust_pop_flame(intensity: float = 1.0) -> void:
@@ -900,6 +969,170 @@ func _get_relative_xf(node: Node3D, ancestor: Node3D) -> Transform3D:
 	return xf
 
 
+# ---------------------------------------------------------------------------
+# Felgen-Design (Garage "FELGEN-DESIGN"): echte Felgen-Meshes auf die 4 Raeder stecken
+# Meshes: res://assets/models/rims/<style>.res (Achse +X, Schauseite +X, Aussenradius 1.0),
+# erzeugt mit _werkzeuge/bake_rims.gd. "stock" = Original-Felge des Autos.
+# ---------------------------------------------------------------------------
+static func _normalize_rim_style(key: String) -> String:
+	if key != "stock" and GameState.RIM_STYLE_OPTIONS.has(key):
+		return key
+	return "stock"
+
+
+static func _get_rim_mesh(style: String) -> Mesh:
+	if _rim_mesh_cache.has(style):
+		return _rim_mesh_cache[style] as Mesh
+	var path: String = GameState.RIM_MESH_DIR + style + ".res"
+	var m: Mesh = null
+	if ResourceLoader.exists(path):
+		m = load(path) as Mesh
+	else:
+		push_warning("CarVisualBuilder: Felgen-Mesh fehlt: " + path)
+	_rim_mesh_cache[style] = m
+	return m
+
+
+func _hidden_surface_material() -> ShaderMaterial:
+	if _rim_hidden_mat == null:
+		var sh := Shader.new()
+		sh.code = "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nvoid vertex() { POSITION = vec4(2.0, 2.0, 2.0, 1.0); }\n"
+		_rim_hidden_mat = ShaderMaterial.new()
+		_rim_hidden_mat.shader = sh
+	return _rim_hidden_mat
+
+
+func _ax_vec(a: float, u: float, v: float) -> Vector3:
+	# a = Position entlang der Radachse, (u, v) = Position in der Radebene (Spinner-Koordinaten)
+	if _wheel_spin_axis == "z":
+		return Vector3(u, v, a)
+	return Vector3(a, u, v)
+
+
+func _new_bounds() -> Array:
+	return [INF, -INF, INF, -INF, INF, -INF] # a_min, a_max, u_min, u_max, v_min, v_max
+
+
+func _accumulate_bounds(mesh: Mesh, surf: int, xf: Transform3D, b: Array) -> void:
+	var arr := mesh.surface_get_arrays(surf)
+	if arr.is_empty() or arr[Mesh.ARRAY_VERTEX] == null:
+		return
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n := verts.size()
+	var step := maxi(1, n / 4000)
+	var i := 0
+	while i < n:
+		var p: Vector3 = xf * verts[i]
+		var a := p.z if _wheel_spin_axis == "z" else p.x
+		var u := p.x if _wheel_spin_axis == "z" else p.y
+		var v := p.y if _wheel_spin_axis == "z" else p.z
+		b[0] = minf(b[0], a)
+		b[1] = maxf(b[1], a)
+		b[2] = minf(b[2], u)
+		b[3] = maxf(b[3], u)
+		b[4] = minf(b[4], v)
+		b[5] = maxf(b[5], v)
+		i += step
+
+
+func _capture_wheel_fits() -> void:
+	# Misst pro Rad (im Spinner-Raum) Reifen und Serienfelge: Mitte, Radius, Breite, Aussenseite.
+	_wheel_fits.clear()
+	_rim_stock_surfaces.clear()
+	if chassis_root == null:
+		return
+	var ax := Vector3.BACK if _wheel_spin_axis == "z" else Vector3.RIGHT
+	for i in range(wheel_spinners.size()):
+		var sp: Node3D = wheel_spinners[i]
+		var fit: Dictionary = {}
+		if sp != null and is_instance_valid(sp):
+			var tb := _new_bounds()
+			var rb := _new_bounds()
+			var rim_surfs: Array = []
+			var nodes: Array = sp.find_children("*", "MeshInstance3D", true, false)
+			if sp is MeshInstance3D:
+				nodes.append(sp)
+			for nd in nodes:
+				var mi := nd as MeshInstance3D
+				if mi == null or mi.mesh == null or not mi.visible:
+					continue
+				var xf := _get_relative_xf(mi, sp)
+				for s in range(mi.mesh.get_surface_count()):
+					var ov := mi.get_surface_override_material(s)
+					if ov == _tire_mat and _tire_mat != null:
+						_accumulate_bounds(mi.mesh, s, xf, tb)
+					elif ov == _rim_mat and _rim_mat != null:
+						var src := mi.mesh.surface_get_material(s)
+						var nm := src.resource_name.to_lower() if src else ""
+						if "calip" in nm or "brake" in nm:
+							continue
+						_accumulate_bounds(mi.mesh, s, xf, rb)
+						rim_surfs.append([mi, s])
+			if tb[0] < tb[1] and rb[0] < rb[1] and not rim_surfs.is_empty():
+				var u_mid: float = (tb[2] + tb[3]) * 0.5
+				var v_mid: float = (tb[4] + tb[5]) * 0.5
+				var a_mid: float = (tb[0] + tb[1]) * 0.5
+				var rim_r: float = maxf(rb[3] - rb[2], rb[5] - rb[4]) * 0.5
+				var to_chassis := _get_relative_xf(sp, chassis_root)
+				var cx: float = (to_chassis * _ax_vec(a_mid, u_mid, v_mid)).x
+				var dir_w: Vector3 = (to_chassis.basis * ax).normalized()
+				var side: float = signf(cx)
+				var sigma: float = signf(dir_w.x * side)
+				if absf(cx) > 0.05 and absf(dir_w.x) > 0.3 and rim_r > 0.0:
+					fit = {
+						"sp": sp, "u": u_mid, "v": v_mid,
+						"tire_w": tb[1] - tb[0], "rim_r": rim_r,
+						"rim_a0": rb[0], "rim_a1": rb[1], "sigma": sigma,
+						"surfs": rim_surfs,
+					}
+		_wheel_fits.append(fit)
+
+
+func _apply_rim_style(style: String) -> void:
+	style = _normalize_rim_style(style)
+	for m in _rim_mounts:
+		if is_instance_valid(m):
+			m.visible = false
+			m.queue_free()
+	_rim_mounts.clear()
+	var mesh: Mesh = null
+	if style != "stock":
+		mesh = _get_rim_mesh(style)
+		if mesh == null:
+			style = "stock"
+	var hide_stock: bool = mesh != null
+	for fit in _wheel_fits:
+		if (fit as Dictionary).is_empty():
+			continue
+		for e in fit["surfs"]:
+			var mi: MeshInstance3D = e[0]
+			if is_instance_valid(mi):
+				mi.set_surface_override_material(int(e[1]), _hidden_surface_material() if hide_stock else _rim_mat)
+		if mesh == null:
+			continue
+		var bb := mesh.get_aabb()
+		var w: float = maxf(bb.size.x, 0.01)
+		var s: float = float(fit["rim_r"])
+		var sx: float = minf(s, float(fit["tire_w"]) * 0.85 / w)
+		var sigma: float = float(fit["sigma"])
+		var face_a: float = float(fit["rim_a1"]) if sigma > 0.0 else float(fit["rim_a0"])
+		var center_a: float = face_a - sigma * (w * sx * 0.5)
+		var rot: Basis
+		if _wheel_spin_axis == "z":
+			rot = Basis(Vector3.UP, -PI * 0.5 if sigma > 0.0 else PI * 0.5)
+		else:
+			rot = Basis(Vector3.UP, 0.0 if sigma > 0.0 else PI)
+		var node := MeshInstance3D.new()
+		node.name = "CustomRim"
+		node.mesh = mesh
+		node.material_override = _rim_mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.transform = Transform3D(rot * Basis.from_scale(Vector3(sx, s, s)), _ax_vec(center_a, float(fit["u"]), float(fit["v"])))
+		(fit["sp"] as Node3D).add_child(node)
+		_rim_mounts.append(node)
+	_built_rim_style = style
+
+
 func _build_real_bmw_m4() -> void:
 	_has_native_suspension_wheels = true
 	_has_native_interior = true
@@ -1090,46 +1323,181 @@ func _build_real_aventador(bodykit: String) -> void:
 			_add_box(chassis_root, Vector3(0.15, 0.035, 2.24), Vector3(sx * 1.04, 0.12, 0.0), _carbon_mat)
 
 
-func _build_real_gtr(bodykit: String) -> void:
-	var packed := _get_packed_scene(GTR_GLB)
+func _build_real_valhalla() -> void:
+	# Aston Martin Valhalla (CC-BY-NC-SA-4.0, Ddiaz Design). Das GLB hat die Vertices in Metern, aber
+	# FINAL_MODEL_fbx die Skalierung 0.01 und das ganze Modell ist um 180 Grad gedreht. 100-fach
+	# vergroessern und 180 Grad gegendrehen -> Massstab 1:1, Nase zeigt nach -Z (Godot vorwaerts).
+	# In diesem Koordinatensystem (= chassis_root) liegen Raeder bei x = +-0.85, z = -1.36 / +1.35.
+	_has_native_interior = true
+	_driver_eye_local = Vector3(-0.29, 0.97, 0.06)
+	_wheel_spin_axis = "x"
+	_wheel_spin_sign = 1.0
+	var packed := _get_packed_scene(VALHALLA_GLB)
 	if not packed:
 		return
 
 	var holder := Node3D.new()
-	holder.name = "NissanGTRHolder"
-	# CAD GT-R faces +Z natively -> rotate 180 deg so nose points -Z (Godot forward)
+	holder.name = "ValhallaHolder"
 	holder.rotation.y = PI
-	var wide_x := 1.06 if bodykit == "lbwk_widebody" else 1.0
-	holder.scale = Vector3(4.70 * wide_x, 4.65, 4.68)
+	holder.scale = Vector3(100.0, 100.0, 100.0)
 	chassis_root.add_child(holder)
-
 	var model := packed.instantiate()
 	holder.add_child(model)
 
+	# Lack, Felgen, Glas, Reifen und Ruecklicht mit den Spielmaterialien (Garage-Farben) ueberschreiben
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
-		mi.material_override = _body_mat
+		var nm := mi.name.to_lower()
+		var casts := ("chassis_carpaint" in nm) or ("chassis_tiled_carbon" in nm) or ("detach_door" in nm and "carpaint" in nm)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if "glass" in nm:
+			_cockpit_hidden_nodes.append(mi)
+		if not mi.mesh:
+			continue
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.mesh.surface_get_material(s)
+			var mname := mat.resource_name if mat else ""
+			if mname == "Car_Paint":
+				mi.set_surface_override_material(s, _body_mat)
+			elif mname == "rims":
+				mi.set_surface_override_material(s, _rim_mat)
+			elif mname == "glass":
+				mi.set_surface_override_material(s, _glass_mat)
+			elif mname == "tire":
+				mi.set_surface_override_material(s, _tire_mat)
+			elif mname == "emiss":
+				mi.set_surface_override_material(s, brake_light_mat)
 
-	# Signature glowing LED headlights & quad round GT-R crimson ring taillights!
-	for sx in [-0.66, 0.66]:
-		_add_box(chassis_root, Vector3(0.36, 0.08, 0.10), Vector3(sx, 0.60, -2.26), _headlight_mat)
-	for sx in [-1.0, 1.0]:
-		for ox in [0.54, 0.76]:
-			var ring := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.085
-			cyl.bottom_radius = 0.085
-			cyl.height = 0.07
-			ring.mesh = cyl
-			ring.material_override = brake_light_mat
-			ring.position = Vector3(sx * ox, 0.76, 2.28)
-			ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-			chassis_root.add_child(ring)
+	# Vier Raeder: je Rad ein Lenk-Pivot (rotation.y) mit Roll-Knoten (rotation.x) um die Radmitte
+	var group1 := model.find_child("group1", true, false) as Node3D
+	if group1:
+		for w in ["FL", "FR", "BL", "BR"]:
+			var parts: Array[Node3D] = []
+			var tire_mi: MeshInstance3D = null
+			for ch in group1.get_children():
+				if ("_wheel" + w + "_") in ch.name:
+					parts.append(ch as Node3D)
+					for m in ch.find_children("*", "MeshInstance3D", true, false):
+						if "tire_tires" in m.name:
+							tire_mi = m as MeshInstance3D
+			if parts.is_empty() or tire_mi == null:
+				continue
+			var tire_box: AABB = _get_relative_xf(tire_mi, chassis_root) * tire_mi.get_aabb()
+			var center := tire_box.get_center()
+			var pivot := Node3D.new()
+			pivot.name = "WheelPivot_" + w
+			pivot.position = center
+			chassis_root.add_child(pivot)
+			var spinner := Node3D.new()
+			spinner.name = "WheelSpin_" + w
+			pivot.add_child(spinner)
+			for p in parts:
+				var rel := _get_relative_xf(p, chassis_root)
+				p.owner = null
+				p.get_parent().remove_child(p)
+				spinner.add_child(p)
+				p.transform = Transform3D(Basis.IDENTITY, -center) * rel
+			wheel_pivots.append(pivot)
+			wheel_spinners.append(spinner)
 
-	if bodykit != "street_clean":
-		_add_box(chassis_root, Vector3(2.08 * wide_x, 0.04, 0.44), Vector3(0.0, 0.12, -2.24), _carbon_mat)
-		for sx in [-1.0, 1.0]:
-			_add_box(chassis_root, Vector3(0.16, 0.04, 2.22), Vector3(sx * 1.01 * wide_x, 0.13, 0.0), _carbon_mat)
+	# Echtes Lenkrad dreht live mit (nur im Spieler-Auto)
+	if _is_player_rig:
+		var sw_group := model.find_child("group5", true, false) as Node3D
+		if sw_group and sw_group.get_child_count() > 0:
+			var sw_box := AABB()
+			var first := true
+			for m in sw_group.find_children("*", "MeshInstance3D", true, false):
+				var mi2 := m as MeshInstance3D
+				var bb: AABB = _get_relative_xf(mi2, chassis_root) * mi2.get_aabb()
+				sw_box = bb if first else sw_box.merge(bb)
+				first = false
+			var sw_basis := _get_relative_xf(sw_group, chassis_root).basis.orthonormalized()
+			var sw_pivot := Node3D.new()
+			sw_pivot.name = "ValhallaSteeringPivot"
+			sw_pivot.transform = Transform3D(sw_basis, sw_box.get_center())
+			chassis_root.add_child(sw_pivot)
+			_native_steering_pivot = sw_pivot
+			_native_steering_base_rot = sw_pivot.rotation
+			var inv_piv := sw_pivot.transform.affine_inverse()
+			for sc in sw_group.get_children():
+				var sn := sc as Node3D
+				if sn == null:
+					continue
+				var rel_sc := _get_relative_xf(sn, chassis_root)
+				sn.owner = null
+				sw_group.remove_child(sn)
+				sw_pivot.add_child(sn)
+				sn.transform = inv_piv * rel_sc
+
+
+func _build_baked_car(car_id: String) -> void:
+	var spec: Dictionary = BAKED_CARS[car_id]
+	_has_native_suspension_wheels = true
+	_wheel_spin_axis = "x"
+	_wheel_spin_sign = 1.0
+	_wheel_spin_scale = 1.0
+	_driver_eye_local = spec.get("eye", CockpitRig.DRIVER_EYE_LOCAL)
+	var packed := _get_packed_scene(BAKED_DIR + car_id + "_body.scn")
+	if not packed:
+		return
+	var model := packed.instantiate() as Node3D
+	chassis_root.add_child(model)
+	var paint_names: Array = spec["paint"]
+	var carbon_names: Array = spec["carbon"]
+	var glass_names: Array = spec["glass"]
+	var tail_names: Array = spec["tail"]
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var casts := false
+		var is_glass := false
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.mesh.surface_get_material(s)
+			var mname := mat.resource_name if mat else ""
+			if paint_names.has(mname):
+				mi.set_surface_override_material(s, _body_mat)
+				casts = true
+			elif carbon_names.has(mname):
+				mi.set_surface_override_material(s, _carbon_mat)
+			elif glass_names.has(mname):
+				mi.set_surface_override_material(s, _glass_mat)
+				is_glass = true
+			elif tail_names.has(mname):
+				mi.set_surface_override_material(s, brake_light_mat)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if is_glass:
+			_cockpit_hidden_nodes.append(mi)
+
+	# Raeder: Pivot (Lenkung) + Spinner (Rollen) an den gemessenen Nabenpositionen
+	var hubs: Array = model.get_meta("hubs", [])
+	var radius: float = float(model.get_meta("radius", 0.35))
+	_wheel_spin_scale = 0.35 / maxf(radius, 0.1)
+	for i in range(mini(4, hubs.size())):
+		var hub: Vector3 = hubs[i]
+		var wmesh := load(BAKED_DIR + "%s_wheel_%d.res" % [car_id, i]) as ArrayMesh
+		if wmesh == null:
+			continue
+		var pivot := Node3D.new()
+		pivot.name = "WheelPivot_%d" % i
+		pivot.position = hub
+		chassis_root.add_child(pivot)
+		var spinner := MeshInstance3D.new()
+		spinner.name = "WheelSpin_%d" % i
+		spinner.mesh = wmesh
+		spinner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for s in range(wmesh.get_surface_count()):
+			match wmesh.surface_get_name(s):
+				"tire":
+					spinner.set_surface_override_material(s, _tire_mat)
+				"rim":
+					spinner.set_surface_override_material(s, _rim_mat)
+				_:
+					spinner.set_surface_override_material(s, _brake_disc_mat)
+		pivot.add_child(spinner)
+		wheel_pivots.append(pivot)
+		wheel_spinners.append(spinner)
+		_wheel_base_y[i] = hub.y
 
 
 func _rebuild_spoiler_node(spoiler: String, car_id: String) -> void:
@@ -1576,9 +1944,9 @@ func update_visual_effects(
 			wheel_pivots[i].position.y = _wheel_base_y[i] + travel
 		var spin_val := wheel_spin if i < 2 else r_spin
 		if _wheel_spin_axis == "z":
-			wheel_spinners[i].rotation.z = spin_val * _wheel_spin_sign
+			wheel_spinners[i].rotation.z = spin_val * _wheel_spin_sign * _wheel_spin_scale
 		else:
-			wheel_spinners[i].rotation.x = spin_val * _wheel_spin_sign
+			wheel_spinners[i].rotation.x = spin_val * _wheel_spin_sign * _wheel_spin_scale
 
 	if brake_light_mat:
 		brake_light_mat.emission_energy_multiplier = 5.4 if braking else 2.2

@@ -16,6 +16,9 @@ Ein spielbares 3D-Open-World-Streetracing-Spiel fuer **Godot 4 (Forward+)** mit 
 - **E / ENTER**: Rennen an einem Event-Beacon in der Stadt starten
 - **P**: Polizei-Verfolgung direkt starten / beenden (Schnelltest)
 - **R**: Fahrzeug auf der Strasse aufrichten
+- **Q**: Freundlich winken / nette Geste (Emoji-Blase; NPCs in der Naehe antworten)
+- **X**: Beschimpfen (Emoji-Blase; NPCs schimpfen je nach Temperament zurueck oder sind getroffen)
+- **H**: (zu Fuss) naechsten NPC schlagen. Alles davon spricht sich unter den NPCs herum, siehe `docs/gossip_system.md`
 - **ESC**: Pausemenue
 
 ## Starten

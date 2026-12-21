@@ -17,7 +17,7 @@ var races_won: int = 0
 var pursuits_escaped: int = 0
 
 var selected_car_id: String = "e_scooter"
-var unlocked_cars: Array[String] = ["e_scooter", "ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "gtr_r35_midnight"]
+var unlocked_cars: Array[String] = ["e_scooter", "ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "aston_martin_valhalla", "subaru_wrx_sti", "huracan_falcon", "brabus_g700", "urus_absolut"]
 
 # Story / Career Progression (E-Scooter -> Asian Restaurant Job -> Peugeot 106 -> Deliveries!)
 var restaurant_job_accepted: bool = false
@@ -48,7 +48,11 @@ var settings: Dictionary = {
 	"rain_enabled": true,
 	"rain_intensity": 0.75,
 	"shadows_enabled": true,
-	"graphics_quality": "high",
+	"graphics_quality": "auto",
+	"auto_quality_level": "medium",
+	"auto_quality_learned": false,
+	"graphics_auto_migrated": false,
+	"graphics_auto_v2": false,
 	"show_controls_hint": true,
 	"camera_fov_boost": 1.0,
 	"dynamic_time_cycle": true,
@@ -141,20 +145,100 @@ const CAR_CATALOG: Dictionary = {
 		"default_rim_style": "y_spoke",
 		"default_ride_height": "slammed",
 	},
-	"gtr_r35_midnight": {
-		"name": "Nissan GT-R R35 Midnight",
-		"subtitle": "VR38DETT Twin-Turbo AWD Street Weapon",
+	"aston_martin_valhalla": {
+		"name": "Aston Martin Valhalla",
+		"subtitle": "Hybrid-V8 Hypercar | Exklusiv: nur fuer den Spieler",
 		"price": 0,
-		"base_power": 0.96,
-		"base_top_speed": 325.0,
-		"base_grip": 1.14,
-		"base_drift": 1.05,
-		"default_paint": "midnight_blue",
-		"default_rim_color": "gold",
-		"default_spoiler": "lbwk_gt_wing",
-		"default_bodykit": "lbwk_widebody",
+		"base_power": 1.12,
+		"base_top_speed": 410.0,
+		"base_grip": 1.18,
+		"base_drift": 0.70,        # driftet schwerer als die anderen
+		"base_agility": 1.20,      # Lenkreaktion, v.a. bei hohem Tempo
+		"base_brake": 1.25,
+		"taper_exp": 3.4,          # beschleunigt fast bis zur Hoechstgeschwindigkeit voll durch (Autobahn)
+		"player_only": true,       # nie als NPC-, Traffic- oder Polizeiauto verwenden
+		"default_paint": "arctic_pearl",
+		"default_rim_color": "gloss_black",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
 		"default_underglow": "cyan",
 		"default_rim_style": "y_spoke",
+		"default_ride_height": "slammed",
+	},
+	"subaru_wrx_sti": {
+		"name": "Subaru WRX STI Varis",
+		"subtitle": "Rallye-Legende | Allrad, Turbo-Boxer",
+		"price": 0,
+		"base_power": 0.92,
+		"base_top_speed": 300.0,
+		"base_grip": 1.22,
+		"base_drift": 0.95,
+		"base_agility": 1.1,
+		"base_brake": 1.0,
+		"taper_exp": 2.8,
+		"default_paint": "midnight_blue",
+		"default_rim_color": "gloss_black",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
+		"default_underglow": "cyan",
+		"default_rim_style": "stock",
+		"default_ride_height": "slammed",
+	},
+	"huracan_falcon": {
+		"name": "Lamborghini Huracan GT3",
+		"subtitle": "Rennwagen | V10 Mittelmotor",
+		"price": 0,
+		"base_power": 1.1,
+		"base_top_speed": 330.0,
+		"base_grip": 1.25,
+		"base_drift": 0.8,
+		"base_agility": 1.15,
+		"base_brake": 1.2,
+		"taper_exp": 3.2,
+		"default_paint": "electric_cyan",
+		"default_rim_color": "gloss_black",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
+		"default_underglow": "cyan",
+		"default_rim_style": "stock",
+		"default_ride_height": "slammed",
+	},
+	"brabus_g700": {
+		"name": "Brabus G700 Obsidian",
+		"subtitle": "Luxus-Offroader | Biturbo V8",
+		"price": 0,
+		"base_power": 1.0,
+		"base_top_speed": 260.0,
+		"base_grip": 0.95,
+		"base_drift": 0.9,
+		"base_agility": 0.85,
+		"base_brake": 0.9,
+		"taper_exp": 2.6,
+		"default_paint": "stealth_black",
+		"default_rim_color": "gloss_black",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
+		"default_underglow": "violet",
+		"default_rim_style": "stock",
+		"default_ride_height": "street",
+	},
+	"urus_absolut": {
+		"name": "Lamborghini Urus Absolut",
+		"subtitle": "Super-SUV | Biturbo V8",
+		"price": 0,
+		"base_power": 1.05,
+		"base_top_speed": 310.0,
+		"base_grip": 1.05,
+		"base_drift": 0.85,
+		"base_agility": 0.95,
+		"base_brake": 1.05,
+		"taper_exp": 3.0,
+		"default_paint": "arctic_pearl",
+		"default_rim_color": "gloss_black",
+		"default_spoiler": "none",
+		"default_bodykit": "street_clean",
+		"default_underglow": "hot_pink",
+		"default_rim_style": "stock",
 		"default_ride_height": "street",
 	},
 }
@@ -202,10 +286,17 @@ const BODYKIT_OPTIONS: Dictionary = {
 }
 
 const RIM_STYLE_OPTIONS: Dictionary = {
-	"deep_dish_5": "5-Speichen Deep Dish",
-	"y_spoke": "Y-Speichen Forged",
-	"aero_fan": "Cyber Aero Fan",
+	"stock": "Serie (Original)",
+	"bmw_cscsl": "BMW CSL Netz-Felge",
+	"two_tone": "Two-Tone Turbinen",
+	"work_emotion": "Work Emotion 10-Speichen",
+	"vossen_vfs2": "Vossen VFS-2 Forged",
+	"lambo_forged": "Lambo Forged Netz",
 }
+
+# Pfad der aufbereiteten Felgen-Meshes (erzeugt mit _werkzeuge/bake_rims.gd).
+# Unbekannte/alte Werte (z.B. "deep_dish_5") fallen auf "stock" zurueck.
+const RIM_MESH_DIR := "res://assets/models/rims/"
 
 const RIDE_HEIGHT_OPTIONS: Dictionary = {
 	"slammed": {"label": "Tiefgelegt (Slammed)", "offset": -0.07, "stiffness": 1.15},
@@ -243,6 +334,9 @@ func _setup_input_actions() -> void:
 		"cycle_weather": [KEY_U],
 		"toggle_hud": [KEY_I],
 		"hud_prev": [KEY_O],
+		"emote_nice": [KEY_Q],      # freundlich winken (Emoji-Blase, NPC in der Naehe reagiert)
+		"emote_insult": [KEY_X],    # beschimpfen (Emoji-Blase, NPC in der Naehe reagiert)
+		"attack_npc": [KEY_H],      # zu Fuss: den naechsten NPC schlagen
 	}
 	for action_name in bindings.keys():
 		if not InputMap.has_action(action_name):
@@ -353,6 +447,15 @@ func update_setting(key: String, value: Variant) -> void:
 	settings_changed.emit()
 
 
+## Aufgeloeste Grafikstufe ("low", "medium" oder "high"). Bei der Einstellung "auto" ist das die Stufe,
+## die der GraphicsTuner anhand von Hardware und gemessener Leistung gewaehlt hat.
+func effective_graphics_quality() -> String:
+	var q := str(settings.get("graphics_quality", "high"))
+	if q == "auto":
+		q = str(settings.get("auto_quality_level", "medium"))
+	return q if q in ["low", "medium", "high"] else "high"
+
+
 ## Setzt Story und Fortschritt komplett zurueck. Einstellungen bleiben erhalten.
 func reset_progress() -> void:
 	money = 35000
@@ -362,7 +465,7 @@ func reset_progress() -> void:
 	races_won = 0
 	pursuits_escaped = 0
 	selected_car_id = "e_scooter"
-	unlocked_cars.assign(["e_scooter", "ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "gtr_r35_midnight"])
+	unlocked_cars.assign(["e_scooter", "ferrari_f8_lbwk", "bmw_m4_redeyes", "lamborghini_aventador", "aston_martin_valhalla", "subaru_wrx_sti", "huracan_falcon", "brabus_g700", "urus_absolut"])
 	restaurant_job_accepted = false
 	peugeot_unlocked = false
 	deliveries_completed = 0
@@ -437,14 +540,22 @@ func load_game() -> void:
 	deliveries_completed = int(data.get("deliveries_completed", 0))
 	if data.has("parked_vehicles") and typeof(data["parked_vehicles"]) == TYPE_DICTIONARY:
 		parked_vehicles = data["parked_vehicles"]
+		# Autos, die es nicht mehr gibt (z. B. entferntes GT-R), nicht wiederherstellen.
+		for cid in parked_vehicles.keys():
+			if not CAR_CATALOG.has(str(cid)):
+				parked_vehicles.erase(cid)
 	current_day = int(data.get("current_day", 1))
 	current_weekday = posmod(int(data.get("current_weekday", 4)), 7)
 	if data.has("npc_memory") and typeof(data["npc_memory"]) == TYPE_DICTIONARY:
 		npc_memory = data["npc_memory"]
-	if data.has("blown_cars") and typeof(data["blown_cars"]) == TYPE_DICTIONARY:
-		CarController._blown_cars = data["blown_cars"]
+	# Alte gespeicherte Motorschäden verwerfen: Ein geladener Wagen mit
+	# engine_blown=true fuhr sonst mit 0 U/min (nur Standgas-Sound) weiter.
+	CarController._blown_cars.clear()
 	if peugeot_unlocked and not unlocked_cars.has("peugeot_106_rallye"):
 		unlocked_cars.append("peugeot_106_rallye")
+	for _nid in ["subaru_wrx_sti", "huracan_falcon", "brabus_g700", "urus_absolut"]:
+		if not unlocked_cars.has(_nid):
+			unlocked_cars.append(_nid)
 	if bool(data.get("story_v1", false)) and data.has("selected_car_id") and CAR_CATALOG.has(data["selected_car_id"]):
 		selected_car_id = data["selected_car_id"]
 	else:

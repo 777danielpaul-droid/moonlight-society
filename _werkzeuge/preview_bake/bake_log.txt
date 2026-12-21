@@ -1,0 +1,26 @@
+Stadt gebaut: 4672 ms
+Sperrzonen: 9968 Formen, Distanzfeld: 190 ms
+Hoehen: 1100 ms
+Seite 1: 2 freie Taschen [[125.0, 305.0], [725.0, 1055.0]]
+Rundkurs 125..305: 193 Punkte
+Rundkurs 725..1055: 230 Punkte
+Seite -1: 2 freie Taschen [[125.0, 305.0], [725.0, 1025.0]]
+Rundkurs 125..305: 193 Punkte
+Rundkurs 725..1025: 285 Punkte
+Stichweg W: 278 Punkte
+Stichweg E: 301 Punkte
+Stichweg N: 256 Punkte
+Feldweg: 404 m lang, max. Steigung 10.0 %, min. Abstand zu Sperrzonen 40 m
+Feldweg: 481 m lang, max. Steigung 10.0 %, min. Abstand zu Sperrzonen 38 m
+Feldweg: 406 m lang, max. Steigung 10.0 %, min. Abstand zu Sperrzonen 35 m
+Feldweg: 599 m lang, max. Steigung 10.0 %, min. Abstand zu Sperrzonen 41 m
+Feldweg: 606 m lang, max. Steigung 16.2 %, min. Abstand zu Sperrzonen 38 m
+Feldweg: 657 m lang, max. Steigung 11.2 %, min. Abstand zu Sperrzonen 45 m
+Feldweg: 560 m lang, max. Steigung 10.0 %, min. Abstand zu Sperrzonen 37 m
+Feldwege: 7
+Feldwege: 326 ms
+Flora-Maske: 141622 von 458752 Zellen Wiese
+Vegetation: 17849 Baeume, 6636 Felsen, 1028 ms
+Terrain3D-Regionen: 28
+Control-Karte: 1925 ms, dominant Gras/Wald/Fels/Kies/Weg = [1092639, 214306, 491500, 32063, 4500]
+Gespeichert nach res://terrain_data

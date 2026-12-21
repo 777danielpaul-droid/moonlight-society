@@ -1,12 +1,14 @@
 class_name PoliceCar
 extends CharacterBody3D
-## High-Speed Realistic Police Interceptor (Stealth Nissan GT-R R35 Pursuit Unit).
-## Uses real high-poly CAD nissan_gtr.glb in gloss stealth interceptor black,
-## front carbon ramming push-bar, glowing LED headlights, quad crimson taillights,
-## and animated flashing red & blue LED roof lightbar reflecting off wet asphalt!
+## High-Speed Realistic Police Interceptor (Stealth BMW M3 CS Touring Pursuit Unit).
+## Uses the real high-poly 2025_bmw_m3_cs_touring.glb with gloss stealth interceptor black paint,
+## front carbon ramming push-bar and an animated flashing red & blue LED roof lightbar
+## reflecting off wet asphalt!
 
-const GTR_POLICE_GLB := "res://assets/models/cars_realistic/nissan_gtr.glb"
-static var _gtr_scene: PackedScene
+const POLICE_CAR_GLB := "res://assets/models/cars_realistic/2025_bmw_m3_cs_touring.glb"
+## Lack-Materialien des M3-Modells, die schwarz ueberschrieben werden (Scheiben, Raeder, Lichter bleiben original).
+const PAINT_MATERIALS := ["Paint", "Coloured"]
+static var _car_scene: PackedScene
 
 var target_car: CarController
 var max_pursuit_speed: float = 58.0
@@ -31,8 +33,8 @@ func _build_interceptor_mesh() -> void:
 	col.position = Vector3(0.0, 0.70, 0.0)
 	add_child(col)
 
-	if not _gtr_scene:
-		_gtr_scene = load(GTR_POLICE_GLB) as PackedScene
+	if not _car_scene:
+		_car_scene = load(POLICE_CAR_GLB) as PackedScene
 
 	var body_mat := StandardMaterial3D.new()
 	body_mat.albedo_color = Color(0.08, 0.09, 0.13)
@@ -41,26 +43,25 @@ func _build_interceptor_mesh() -> void:
 	body_mat.clearcoat_enabled = true
 	body_mat.clearcoat = 1.0
 
-	if _gtr_scene:
+	if _car_scene:
 		var holder := Node3D.new()
-		holder.rotation.y = PI # GT-R faces +Z natively -> face -Z forward
-		holder.scale = Vector3(4.70, 4.65, 4.68)
+		# Das M3-Modell steht aufrecht und zeigt mit der Nase nach +Z -> 180 Grad drehen, Nase nach -Z (Godot-Vorwaerts).
+		holder.rotation.y = PI
 		add_child(holder)
 
-		var inst := _gtr_scene.instantiate()
+		var inst := _car_scene.instantiate()
 		holder.add_child(inst)
 		for n in inst.find_children("*", "MeshInstance3D", true, false):
-			(n as MeshInstance3D).material_override = body_mat
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			for si in mi.mesh.get_surface_count():
+				var m := mi.mesh.surface_get_material(si)
+				if m != null and PAINT_MATERIALS.has(m.resource_name):
+					mi.set_surface_override_material(si, body_mat)
 
 	# Heavy tactical front ramming push-bar
 	_add_box(Vector3(1.52, 0.28, 0.18), Vector3(0.0, 0.42, -2.38), MaterialLibrary.get_carbon_fiber_material())
-
-	# Bright LED headlights & iconic quad crimson taillights
-	var head_mat := MaterialLibrary.get_neon_material(Color(0.92, 0.97, 1.0), 5.5)
-	var tail_mat := MaterialLibrary.get_neon_material(Color(1.0, 0.08, 0.10), 4.6)
-	for sx in [-0.66, 0.66]:
-		_add_box(Vector3(0.36, 0.09, 0.10), Vector3(sx, 0.60, -2.28), head_mat)
-		_add_box(Vector3(0.42, 0.10, 0.10), Vector3(sx, 0.76, 2.28), tail_mat)
 
 	# Sleek aerodynamic Red & Blue LED Police Roof Lightbar
 	_red_mat = StandardMaterial3D.new()
@@ -75,12 +76,12 @@ func _build_interceptor_mesh() -> void:
 	_blue_mat.emission = Color(0.08, 0.48, 1.0)
 	_blue_mat.emission_energy_multiplier = 8.5
 
-	_add_box(Vector3(1.12, 0.05, 0.24), Vector3(0.0, 1.24, 0.05), MaterialLibrary.get_carbon_fiber_material())
-	_add_box(Vector3(0.50, 0.12, 0.22), Vector3(-0.30, 1.32, 0.05), _red_mat)
-	_add_box(Vector3(0.50, 0.12, 0.22), Vector3(0.30, 1.32, 0.05), _blue_mat)
+	_add_box(Vector3(1.12, 0.05, 0.24), Vector3(0.0, 1.49, 0.05), MaterialLibrary.get_carbon_fiber_material())
+	_add_box(Vector3(0.50, 0.12, 0.22), Vector3(-0.30, 1.57, 0.05), _red_mat)
+	_add_box(Vector3(0.50, 0.12, 0.22), Vector3(0.30, 1.57, 0.05), _blue_mat)
 
 	_siren_light = OmniLight3D.new()
-	_siren_light.position = Vector3(0.0, 1.85, 0.05)
+	_siren_light.position = Vector3(0.0, 2.05, 0.05)
 	_siren_light.light_color = Color(1.0, 0.1, 0.12)
 	_siren_light.light_energy = 9.5
 	_siren_light.omni_range = 32.0

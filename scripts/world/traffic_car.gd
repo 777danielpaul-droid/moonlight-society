@@ -126,6 +126,33 @@ var _damage_cooldown: float = 0.8
 var _damage_front_ratio: float = 0.0
 var _smooth_yaw_rate: float = 0.0
 
+# --- Fahrer & Fahrdynamik (organisches Fahren: Fahrradmodell + IDM-Folgeverhalten) ---
+const WHEELBASE: float = 2.8
+const MAX_STEER: float = 0.55          # rad (~31 Grad)
+var skill: float = 0.9                 # 0 = Fahranfaenger, 1 = Profi
+var is_highway: bool = false
+var cur_path: Dictionary = {}          # aktueller Pfad (Strassen-Spur, Kreisel-Verbinder oder Autobahn-Schleife)
+var next_path: Dictionary = {}
+var path_d: float = 0.0                # Fortschritt auf cur_path in Metern
+var drv_accel: float = 2.6             # Komfort-Beschleunigung m/s2
+var drv_brake: float = 3.0             # Komfort-Bremsung m/s2
+var drv_plan_brake: float = 2.4        # mit dieser Bremsung wird vor Kurven vorausgeplant
+var drv_lat_g: float = 3.4             # tolerierte Querbeschleunigung in Kurven m/s2
+var drv_time_gap: float = 1.3          # Folgeabstand in Sekunden
+var drv_look: float = 0.55             # Vorausschau-Faktor (Sekunden)
+var drv_wobble: float = 0.1            # seitliches Pendeln in Metern
+var drv_wobble_hz: float = 0.2
+var drv_wobble_phase: float = 0.0
+var drv_lane_bias: float = 0.0
+var drv_forgets_blinker: bool = false
+var plan_speed: float = 10.0
+var stuck_timer: float = 0.0
+var lost_timer: float = 0.0
+var spawn_speed: float = 0.0
+var _steer: float = 0.0                # Lenkwinkel, positiv = links
+var _accel_cmd: float = 0.0
+var _life_t: float = 0.0
+
 
 static func clear_template_cache() -> void:
 	_template_cache.clear()
@@ -340,6 +367,7 @@ static func _collect_exterior_surfaces(node: Node, acc_xf: Transform3D, m_id: St
 
 
 func setup(m_id: String, paint_idx: int, spd_mult: float = 1.0) -> void:
+	add_to_group("vehicle")   # NPCs erkennen so herannahende Fahrzeuge (NPCKnockdown)
 	model_id = m_id
 	speed_factor = spd_mult
 	var spec: Dictionary = MODEL_SPECS.get(m_id, MODEL_SPECS["audi_rs4"])
@@ -600,6 +628,9 @@ func reset_to_pose(pos: Vector3, yaw_rad: float, repair: bool = false) -> void:
 	reset_physics_interpolation()
 	_prev_horiz_vel = Vector3.ZERO
 	_smooth_yaw_rate = 0.0
+	_steer = 0.0
+	_accel_cmd = 0.0
+	stuck_timer = 0.0
 	_damage_cooldown = 0.8
 	crash_recovery_timer = 0.0
 	if repair:
@@ -659,11 +690,12 @@ func _update_damage_visuals() -> void:
 			_hood_smoke.amount_ratio = clampf((60.0 - car_health) / 50.0, 0.25, 1.0)
 
 
-func drive_physics(dt: float, steer_target_world: Vector3, target_speed_ms: float, force_brake: bool, want_blinker: int) -> void:
+func drive_physics(dt: float, steer_target_world: Vector3, target_speed_ms: float, lead_gap: float, lead_speed: float, want_blinker: int) -> void:
+	_life_t += dt
 	if _damage_cooldown > 0.0:
 		_damage_cooldown = maxf(0.0, _damage_cooldown - dt)
 
-	# 1. Detect real RigidBody3D collisions (player ramming NPC, building impact, or NPC bump!)
+	# 1. Echte RigidBody3D-Kollisionen erkennen (Spieler rammt NPC, Gebaeude, NPC-Kontakt)
 	var cur_horiz_vel := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 	if _damage_cooldown <= 0.0 and get_contact_count() > 0:
 		var dv_vec := cur_horiz_vel - _prev_horiz_vel
@@ -672,7 +704,7 @@ func drive_physics(dt: float, steer_target_world: Vector3, target_speed_ms: floa
 			var local_dv := global_transform.basis.inverse() * dv_vec
 			apply_collision_damage(dv_mag, local_dv)
 
-	# 2. 4-Wheel RayCast Ground Contact & Critically-Damped Zero-Bounce Suspension (same as CarController!)
+	# 2. 4-Rad-RayCast Bodenkontakt & kritisch gedaempfte Federung (wie CarController)
 	var grounded := 0
 	var sum_y := 0.0
 	var sum_n := Vector3.ZERO
@@ -701,7 +733,7 @@ func drive_physics(dt: float, steer_target_world: Vector3, target_speed_ms: floa
 		var target_vy := clampf(((avg_y + 0.35) - global_position.y) * 18.0, -8.0, 8.0)
 		var new_vy := lerpf(linear_velocity.y, target_vy, 1.0 - exp(-22.0 * dt))
 
-		# Keep vehicle level with road slope (zero rolling over onto roof)
+		# Fahrzeug parallel zur Fahrbahn ausrichten (kein Ueberschlag)
 		var d_fwd := (car_fwd - road_n * car_fwd.dot(road_n)).normalized()
 		if d_fwd.length_squared() < 0.01:
 			d_fwd = car_fwd
@@ -716,42 +748,72 @@ func drive_physics(dt: float, steer_target_world: Vector3, target_speed_ms: floa
 		car_up = car_basis.y
 
 		if crash_recovery_timer > 0.0:
-			# Authentic post-crash RigidBody3D slide + spin damping + hazard lights!
+			# Nach dem Unfall: ausrollen, Warnblinker
 			crash_recovery_timer = maxf(0.0, crash_recovery_timer - dt)
 			blinker_mode = BlinkerMode.HAZARD
 			is_braking = true
 			var damped_horiz := cur_horiz_vel * exp(-2.4 * dt)
 			linear_velocity = Vector3(damped_horiz.x, new_vy, damped_horiz.z)
 			angular_velocity = Vector3(0.0, angular_velocity.y * exp(-3.2 * dt), 0.0)
+			_steer = move_toward(_steer, 0.0, 1.5 * dt)
 		else:
 			blinker_mode = want_blinker
-			# Smooth autonomous steering toward target lane waypoint
+
+			# ---- LENKUNG: Pure-Pursuit + Fahrradmodell (Gierrate haengt immer an der Geschwindigkeit!) ----
+			var fwd_flat := Vector3(car_fwd.x, 0.0, car_fwd.z)
+			fwd_flat = fwd_flat.normalized() if fwd_flat.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+			var right_flat := fwd_flat.cross(Vector3.UP)
 			var to_tgt := steer_target_world - global_position
 			to_tgt.y = 0.0
-			var desired_yaw := 0.0
-			var steer_err := 0.0
-			if to_tgt.length_squared() > 0.25:
-				var tgt_dir := to_tgt.normalized()
-				var fwd_flat := Vector3(car_fwd.x, 0.0, car_fwd.z).normalized()
-				steer_err = atan2(fwd_flat.cross(tgt_dir).y, clampf(fwd_flat.dot(tgt_dir), -1.0, 1.0))
+			var tx := to_tgt.dot(right_flat)
+			var tz := to_tgt.dot(fwd_flat)
+			var l2 := maxf(tx * tx + tz * tz, 1.0)
+			var curv_left := -2.0 * tx / l2
+			if tz < 0.0:
+				curv_left = -signf(tx if absf(tx) > 0.01 else 1.0) * 0.3
+			var v_abs := absf(forward_speed)
+			var grip_cap := atan(WHEELBASE * 9.0 / maxf(v_abs * v_abs, 4.0))
+			var steer_goal := clampf(atan(WHEELBASE * curv_left), -minf(MAX_STEER, grip_cap), minf(MAX_STEER, grip_cap))
+			var head_err := atan2(tx, maxf(tz, 0.001)) if tz > 0.0 else PI * signf(tx if absf(tx) > 0.01 else 1.0)
+			# Lenkrad dreht weich: schnell bei Schritttempo, langsam bei Autobahntempo; Anfaenger ruckeliger
+			var max_rate := lerpf(1.7, 0.30, clampf(v_abs / 30.0, 0.0, 1.0)) * lerpf(0.75, 1.15, skill)
+			var smooth_k := lerpf(4.5, 8.0, skill)
+			var steer_soft := lerpf(_steer, steer_goal, 1.0 - exp(-smooth_k * dt))
+			_steer = move_toward(_steer, steer_soft, max_rate * dt)
+			var yaw_rate := forward_speed * tan(_steer) / WHEELBASE
+			_smooth_yaw_rate = lerpf(_smooth_yaw_rate, yaw_rate, 1.0 - exp(-14.0 * dt))
 
-			# Slow slightly if turning sharply back onto lane after a nudge
-			var turn_limit := lerpf(0.45, 1.0, clampf(1.0 - absf(steer_err) / 1.2, 0.0, 1.0))
-			var eff_target := 0.0 if (force_brake or car_health < 18.0) else (target_speed_ms * turn_limit)
-			is_braking = force_brake or (eff_target < forward_speed - 0.6) or (car_health < 18.0)
-
-			var new_fwd := forward_speed
-			if is_braking:
-				new_fwd = move_toward(new_fwd, eff_target, (19.0 if force_brake else 10.5) * dt)
+			# ---- LAENGSREGELUNG: IDM (Intelligent Driver Model) = weiches Folgen, Anhalten, Anfahren ----
+			var v0 := maxf(target_speed_ms, 0.0)
+			if absf(head_err) > 0.9:
+				v0 = minf(v0, 3.0)    # stark falsch ausgerichtet: langsam rangieren statt rasen
+			var a_max := drv_accel
+			var b_c := drv_brake
+			var acc := 0.0
+			if v0 < 0.15:
+				acc = -b_c * 1.5 if forward_speed > 0.1 else 0.0
 			else:
-				new_fwd = move_toward(new_fwd, eff_target, 5.2 * dt)
+				var ratio := maxf(forward_speed, 0.0) / v0
+				acc = a_max * (1.0 - pow(ratio, 4.0))
+				acc = maxf(acc, -b_c * 1.4)
+			if lead_gap < 120.0:
+				var dv := forward_speed - lead_speed
+				var s_star := 2.0 + maxf(0.0, forward_speed * drv_time_gap + forward_speed * dv / (2.0 * sqrt(a_max * b_c)))
+				var gap := maxf(lead_gap, 0.25)
+				acc -= a_max * pow(s_star / gap, 2.0)
+			if car_health < 18.0:
+				acc = -6.0 if forward_speed > 0.2 else 0.0
+			acc = clampf(acc, -9.0, a_max)
+			# Beschleunigung weich aufbauen (kein Ruck), Notbremsung sofort
+			var k_acc := 14.0 if acc < _accel_cmd else 4.5
+			_accel_cmd = lerpf(_accel_cmd, acc, 1.0 - exp(-k_acc * dt))
+			var new_fwd := forward_speed + _accel_cmd * dt
+			if _accel_cmd < 0.0 and new_fwd < 0.0 and forward_speed >= -0.05:
+				new_fwd = 0.0
+			is_braking = _accel_cmd < -0.8 or (lead_gap < 3.0 and forward_speed < 1.0 and v0 < 0.5)
 
-			# High lateral tire traction (planted rails in normal driving, real slip only when struck!)
-			var new_lat := lat_speed * exp(-10.5 * dt)
-			var spd_turn := clampf(absf(new_fwd) / 4.0, 0.15, 1.0)
-			desired_yaw = clampf(steer_err * 2.6, -2.05, 2.05) * spd_turn
-			_smooth_yaw_rate = lerpf(_smooth_yaw_rate, desired_yaw, 1.0 - exp(-10.0 * dt))
-
+			# Seitenhaftung: Auto rollt in Blickrichtung (leichtes Ausdruecken ist erlaubt)
+			var new_lat := lat_speed * exp(-9.0 * dt)
 			var horiz := car_fwd * new_fwd + car_right * new_lat
 			linear_velocity = Vector3(horiz.x, new_vy, horiz.z)
 			angular_velocity = car_up * _smooth_yaw_rate
@@ -769,8 +831,8 @@ func _update_wheels_live(dt: float) -> void:
 		return
 	# Exact 1:1 ground rolling rotation around X (-Z is forward -> negative X rolls top forward!)
 	_wheel_spin = fmod(_wheel_spin - (forward_speed * dt) / maxf(0.22, _wheel_radius), TAU)
-	var target_steer := clampf(_smooth_yaw_rate * 0.28, -0.44, 0.44)
-	_smooth_steer = lerpf(_smooth_steer, target_steer, 1.0 - exp(-12.0 * dt))
+	var target_steer := clampf(_steer, -0.5, 0.5)
+	_smooth_steer = lerpf(_smooth_steer, target_steer, 1.0 - exp(-18.0 * dt))
 	for i in range(mini(4, _wheel_pivots.size())):
 		if i < 2:
 			_wheel_pivots[i].rotation.y = _smooth_steer

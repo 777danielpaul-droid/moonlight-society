@@ -43,9 +43,18 @@ func set_car_theme(car_id: String, accent_color: Color) -> void:
 		"lamborghini_aventador":
 			badge_txt = "AVENTADOR SVJ"
 			hub_col = Color(0.95, 0.72, 0.14)
-		"gtr_r35_midnight":
-			badge_txt = "GT-R R35"
-			hub_col = Color(0.95, 0.12, 0.18)
+		"subaru_wrx_sti":
+			badge_txt = "WRX STI"
+			hub_col = Color(0.10, 0.30, 0.95)
+		"huracan_falcon":
+			badge_txt = "HURACAN GT3"
+			hub_col = Color(0.30, 0.85, 1.0)
+		"brabus_g700":
+			badge_txt = "BRABUS G700"
+			hub_col = Color(0.85, 0.85, 0.88)
+		"urus_absolut":
+			badge_txt = "URUS ABSOLUT"
+			hub_col = Color(0.95, 0.72, 0.14)
 
 	if _car_badge_lbl:
 		_car_badge_lbl.text = badge_txt
@@ -62,7 +71,8 @@ func update_cockpit(
 	gear: int,
 	forward_speed: float,
 	nitro_amount: float,
-	nitro_active: bool
+	nitro_active: bool,
+	redline_rpm: float = 9000.0
 ) -> void:
 	if not visible:
 		return
@@ -75,9 +85,10 @@ func update_cockpit(
 	if _steering_pivot:
 		_steering_pivot.rotation.z = _smooth_wheel_rot
 
-	# 2. Live 7-LED shift light bar on top of steering wheel rim
-	var rpm_ratio := clampf((rpm - 4800.0) / 3600.0, 0.0, 1.0)
-	var redline_flash := rpm > 8050.0 and sin(_flash_timer) > 0.0
+	# 2. Live 7-LED shift light bar on top of steering wheel rim (dynamische rote Linie)
+	var redline_base := maxf(3000.0, redline_rpm)
+	var rpm_ratio := clampf((rpm - redline_base * 0.56) / maxf(1000.0, redline_base * 0.40), 0.0, 1.0)
+	var redline_flash := rpm > redline_base * 0.94 and sin(_flash_timer) > 0.0
 	for i in range(_shift_leds.size()):
 		var threshold := float(i + 1) / float(_shift_leds.size() + 1)
 		var lit := (rpm_ratio >= threshold) or redline_flash
@@ -93,7 +104,7 @@ func update_cockpit(
 		_shift_leds[i].albedo_color = col if lit else Color(0.08, 0.08, 0.10)
 
 	# 3. Live OLED Instrument Cluster RPM bars
-	var total_rpm_norm := clampf((rpm - 900.0) / 7600.0, 0.0, 1.0)
+	var total_rpm_norm := clampf((rpm - 900.0) / maxf(1000.0, redline_base - 900.0), 0.0, 1.0)
 	var lit_bars := int(roundf(total_rpm_norm * float(_rpm_bar_mats.size())))
 	for i in range(_rpm_bar_mats.size()):
 		var active := i < lit_bars
@@ -109,7 +120,7 @@ func update_cockpit(
 	if _gear_lbl:
 		var g_txt := "R" if forward_speed < -1.0 else ("N" if speed_kmh < 2.0 else str(gear))
 		_gear_lbl.text = g_txt
-		_gear_lbl.modulate = Color(1.0, 0.18, 0.52) if rpm > 7700.0 else Color(0.0, 0.96, 1.0)
+		_gear_lbl.modulate = Color(1.0, 0.18, 0.52) if rpm > redline_base * 0.86 else Color(0.0, 0.96, 1.0)
 	if _speed_lbl:
 		_speed_lbl.text = "%03d" % int(roundf(speed_kmh))
 	if _rpm_lbl:

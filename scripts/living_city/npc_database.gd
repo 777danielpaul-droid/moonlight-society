@@ -411,3 +411,37 @@ static func resolve_for_intent(intent: Dictionary, venues_ref: WalkableVenues, s
 		"activity": str(intent.get("activity", "geniesst die Atmosphaere")),
 		"hidden": bool(intent.get("hidden", false)),
 	}
+
+
+## Startbeziehungen zwischen den Buergern (Beziehungsgraph der Society-Simulation). Die friends-Listen in den
+## Definitionen (Kinderguppe) kommen zusaetzlich dazu. "rev" ueberschreibt Werte fuer die Rueckrichtung b -> a.
+## Zwei Freundeskreise (Car-Szene, Nachbarschaft) sind ueber wenige Bruecken verbunden, damit sich Gerede
+## ausbreiten kann, aber nicht ueberall gleichzeitig ankommt.
+static func get_social_ties() -> Array[Dictionary]:
+	var f := {"kind": "friend", "fam": 0.7, "aff": 0.6, "trust": 0.7}
+	var p := {"kind": "professional", "fam": 0.4, "aff": 0.2, "trust": 0.5}
+	var k := {"kind": "", "fam": 0.35, "aff": 0.25, "trust": 0.4}
+	var out: Array[Dictionary] = []
+	for t in [
+		# Car-Szene
+		["tarik_mechanic", "kenji_racer", f], ["tarik_mechanic", "lena_enthusiast", f],
+		["tarik_mechanic", "viktor_trader", p], ["tarik_mechanic", "heinrich_local", f],
+		["lena_enthusiast", "kenji_racer", k], ["lena_enthusiast", "marco_dealer", f],
+		["marco_dealer", "viktor_trader", p], ["marco_dealer", "kenji_racer", k],
+		# Suedstadt / Business
+		["marco_dealer", "nadia_architect", f], ["marco_dealer", "stefan_business", p],
+		["stefan_business", "nadia_architect", p], ["brenner_police", "stefan_business", k],
+		# Nachbarschaft Altstadt
+		["hanna_local", "svenja_regular", f], ["hanna_local", "heinrich_local", f],
+		["svenja_regular", "heinrich_local", k], ["svenja_regular", "mika_courier", f],
+		["chloe_tourist", "hanna_local", k], ["brenner_police", "heinrich_local", k],
+		# Bruecken zwischen den Vierteln
+		["svenja_regular", "nadia_architect", k], ["chloe_tourist", "nadia_architect", k],
+	]:
+		var d: Dictionary = (t[2] as Dictionary).duplicate()
+		d["a"] = t[0]
+		d["b"] = t[1]
+		out.append(d)
+	out.append({"a": "kenji_racer", "b": "rico_drifter", "kind": "rival", "fam": 0.6, "aff": -0.25, "trust": 0.25,
+		"rivalry": 0.5, "rev": {"rivalry": 0.65, "aff": -0.4}})
+	return out

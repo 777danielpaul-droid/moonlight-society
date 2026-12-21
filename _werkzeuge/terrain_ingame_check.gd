@@ -131,10 +131,15 @@ func _process(delta: float) -> bool:
 				_cam.look_at(Vector3(p.x + 50.0, _ground(p.x, p.y), p.y), Vector3.UP)
 				_wait = COLL_WAIT
 			else:
-				_cam.global_position = Vector3(10.8, _ground(10.8, 102.0) + 4.0, 102.0)
-				_cam.look_at(Vector3(-300.0, 20.0, 150.0), Vector3.UP)
+				# Messpunkt: mitten auf einem Feldweg (dichteste Vegetation/Blumen), Blick entlang des Wegs
+				var tj = JSON.parse_string(FileAccess.get_file_as_string("res://terrain_data/tracks.json"))
+				var tr: Array = tj[3]
+				var pa: Array = tr[10]
+				var pb: Array = tr[16]
+				_cam.global_position = Vector3(pa[0], pa[1] + 1.6, pa[2])
+				_cam.look_at(Vector3(pb[0], pb[1] + 1.4, pb[2]), Vector3.UP)
 				_phase = "measure"
-				_wait = 60
+				_wait = 240
 		"measure":
 			_dts.append(delta)
 			if _dts.size() >= SAMPLES:
@@ -170,6 +175,14 @@ func _finish() -> void:
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0])
+	var fl := _main.find_child("Flora", true, false)
+	if fl != null:
+		var inst := 0
+		for c in fl.get_children():
+			for m in c.get_children():
+				if m is MultiMeshInstance3D:
+					inst += (m as MultiMeshInstance3D).multimesh.instance_count
+		_say("Flora: %d Zellen, %d Instanzen" % [fl.get_child_count(), inst])
 	var f := FileAccess.open(_out + "/ingame_log.txt", FileAccess.WRITE)
 	f.store_string("\n".join(_log) + "\n")
 	f.close()

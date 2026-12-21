@@ -1,15 +1,12 @@
 class_name TrafficManager
 extends Node3D
-## European StVO Traffic Orchestrator for Midnight Society.
-## Manages 14 full RigidBody3D NPC vehicles (7x VW Atlas Cross Sport 2025 + 7x Audi RS4 Avant)
-## obeying authentic German/European traffic rules:
-## - Strict Right-Hand Lane Driving (Rechtsfahrgebot) on all 18 directed curved street lanes
-## - Counter-Clockwise Roundabout Circulation (Kreisverkehr) across all 6 cobblestone plazas
-## - Roundabout Right-of-Way (StVO §8 Abs. 1a): entering NPCs stop at the yield line & wait
-##   for circulating NPCs AND the Player's Car approaching from the left inside the roundabout!
-## - StVO §9a Exit Turn Signals: amber right blinker flashes before exiting every roundabout!
-## - Zone Speed Limits (Tempo 30-38 Old Town, Tempo 50 Outer Ring, Tempo 24 Roundabouts)
-## - Polite Pedestrian Yielding when the Player walks on foot ([F]) + real RigidBody3D crash recovery!
+## Verkehrs-Orchestrator fuer Moonlight Society (organisches Fahren).
+## - 20 NPC-Autos in Altstadt + Suedstadt (Strassen-Spuren, Rechtsverkehr, Kreisverkehr gegen den Uhrzeigersinn)
+## - 11 NPC-Autos auf der A1 (drei geschlossene Spur-Schleifen inkl. Kehren: Innenfahrbahn -> Kehre West -> Aussenfahrbahn -> Kehre Ost)
+## - Jedes Auto folgt einem glatten Pfad (Pure-Pursuit-Lenkung, Fahrradmodell, IDM-Folgeverhalten, Kurven-Vorausplanung)
+## - Kreisverkehr: fuer jede Zufahrt/Ausfahrt gibt es einen geschwungenen Verbinder-Pfad (kein Stehenbleiben, kein Drehen auf der Stelle)
+## - Vorfahrt: Wer im Kreisel ist, hat Vorfahrt; wartende Autos blockieren sich NICHT gegenseitig
+## - Fahrer haben unterschiedliche Faehigkeiten (Profis, Durchschnitt, ein paar Anfaenger mit Pendeln, spaetem Bremsen, vergessenem Blinker)
 
 var city_builder: CityBuilder
 var player_car: CarController
@@ -19,10 +16,23 @@ var car_audio: CarAudio
 var traffic_cars: Array[TrafficCar] = []
 var plazas: Array[Dictionary] = []
 var edges: Array[Dictionary] = []
+var highway_loops: Array[Dictionary] = []
+var _de: Array[Dictionary] = []          # Fahr-Kopien der Strassen (mit Umfahrung der Autobahn-Kreisel)
 var _suspended: bool = false
 var _rng := RandomNumberGenerator.new()
+var _connectors: Dictionary = {}
+var _frame: int = 0
+
+const CAR_LEN: float = 4.7
+const STOP_BEFORE_END: float = 3.0
+const ROUNDABOUT_SPEED: float = 8.5
+const LOOK_STEPS: Array[float] = [4.0, 8.0, 12.0, 17.0, 23.0, 30.0, 38.0, 48.0]
+const PLAN_STEPS: Array[float] = [0.0, 6.0, 12.0, 20.0, 32.0, 48.0, 70.0, 100.0, 140.0, 190.0, 250.0]
 
 
+# ==============================================================================
+# AUFBAU
+# ==============================================================================
 func build_traffic() -> void:
 	for tc in traffic_cars:
 		if is_instance_valid(tc):
@@ -30,6 +40,9 @@ func build_traffic() -> void:
 	traffic_cars.clear()
 	plazas.clear()
 	edges.clear()
+	highway_loops.clear()
+	_connectors.clear()
+	_de.clear()
 
 	if not city_builder:
 		return
@@ -38,14 +51,18 @@ func build_traffic() -> void:
 	edges = net.get("edges", [])
 	if plazas.is_empty() or edges.is_empty():
 		return
+	_de.clear()
+	for e0 in edges:
+		_de.append(e0.duplicate())
+	_reroute_around_junctions()
 
 	_rng.seed = 202709
 	var player_spawn := city_builder.player_default_spawn
 
-	# 14 NPCs in der Altstadt + 6 weitere auf dem Suedstadt-Rundkurs inkl. Landstrasse!
+	# 14 NPCs in der Altstadt + 6 weitere auf dem Suedstadt-Rundkurs inkl. Landstrasse
 	var altstadt: Array[Dictionary] = []
 	var suedstadt: Array[Dictionary] = []
-	for e in edges:
+	for e in _de:
 		if str(e.get("zone", "altstadt")) == "suedstadt":
 			suedstadt.append(e)
 		else:
@@ -58,7 +75,6 @@ func build_traffic() -> void:
 		for k in range(want):
 			var pe := (k * pool.size() / want) % pool.size()
 			var edge: Dictionary = pool[pe]
-			var ei: int = int(edge["id"])
 			var curve: Curve3D = edge["curve"]
 			var elen: float = float(edge["length"])
 			if elen < 26.0:
@@ -68,25 +84,222 @@ func build_traffic() -> void:
 			var pt := curve.sample_baked(start_d, true)
 			if pt.distance_to(player_spawn) < 20.0:
 				start_d = clampf(start_d + 36.0, 10.0, elen - 18.0)
-				pt = curve.sample_baked(start_d, true)
-
-			var pt_ahead := curve.sample_baked(minf(elen, start_d + 3.5), true)
-			var fwd := pt_ahead - pt
-			fwd.y = 0.0
-			var yaw := atan2(-fwd.x, -fwd.z) if fwd.length_squared() > 0.001 else 0.0
 
 			var m_id := "vw_atlas" if (spawned % 2 == 0) else "audi_rs4"
-			var tc := TrafficCar.new()
-			tc.name = "NPC_%s_%d" % [m_id, spawned]
-			add_child(tc)
-			tc.setup(m_id, spawned, _rng.randf_range(0.92, 1.08))
-			tc.nav_state = TrafficCar.NavState.ROAD
-			tc.current_edge_id = ei
-			tc.edge_dist = start_d
-			tc.reset_to_pose(pt, yaw, true)
-			tc.impact_occurred.connect(_on_npc_impact)
-			traffic_cars.append(tc)
+			var tc := _make_car(m_id, spawned, false)
+			_place_on_path(tc, edge, start_d, 0.0, true)
 			spawned += 1
+
+	_build_highway_traffic(spawned)
+
+
+# ==============================================================================
+# AUTOBAHN-KREISEL AUF DER LANDSTRASSE: die Spur fuehrt im Kreis um die Insel statt mitten hindurch
+# ==============================================================================
+func _reroute_around_junctions() -> void:
+	var zones := HighwayNetwork.junction_zones
+	if zones.is_empty():
+		return
+	var ring_rd := (HighwayNetwork.RING_RO + HighwayNetwork.RING_RI) * 0.5
+	var danger := HighwayNetwork.RING_RI + 6.0
+	var near := HighwayNetwork.RING_RO + 5.0
+	for e in _de:
+		for z in zones:
+			var c := Vector2(z.x, z.y)
+			var curve: Curve3D = e["curve"]
+			var plen: float = float(e["length"])
+			var n := int(plen / 2.0)
+			var first_hit := -1
+			var last_hit := -1
+			for i in range(n + 1):
+				var p := curve.sample_baked(minf(plen, float(i) * 2.0), true)
+				if Vector2(p.x, p.z).distance_to(c) < danger:
+					if first_hit < 0:
+						first_hit = i
+					last_hit = i
+			if first_hit < 0:
+				continue
+			var i0 := first_hit
+			while i0 > 0:
+				var pp := curve.sample_baked(float(i0) * 2.0, true)
+				if Vector2(pp.x, pp.z).distance_to(c) >= near:
+					break
+				i0 -= 1
+			var i1 := last_hit
+			while i1 < n:
+				var pq := curve.sample_baked(float(i1) * 2.0, true)
+				if Vector2(pq.x, pq.z).distance_to(c) >= near:
+					break
+				i1 += 1
+			var d0 := float(i0) * 2.0
+			var d1 := minf(plen, float(i1) * 2.0)
+			var pin := curve.sample_baked(d0, true)
+			var pout := curve.sample_baked(d1, true)
+			var tin := curve.sample_baked(minf(plen, d0 + 3.0), true) - pin
+			tin.y = 0.0
+			tin = tin.normalized() if tin.length_squared() > 0.0001 else Vector3(0.0, 0.0, 1.0)
+			var tout := pout - curve.sample_baked(maxf(0.0, d1 - 3.0), true)
+			tout.y = 0.0
+			tout = tout.normalized() if tout.length_squared() > 0.0001 else Vector3(0.0, 0.0, 1.0)
+			var a_in := atan2(pin.z - c.y, pin.x - c.x)
+			var a_ex := atan2(pout.z - c.y, pout.x - c.x)
+			var delta := fposmod(a_in - a_ex, TAU)
+			if delta < 0.8:
+				delta += TAU
+			var ph_in := minf(0.6, delta * 0.3)
+			var ph_out := minf(0.9, delta * 0.3)
+			var ai := a_in - ph_in
+			var ao := a_in - delta + ph_out
+			var y0 := pin.y
+			var rin := Vector3(c.x + cos(ai) * ring_rd, y0, c.y + sin(ai) * ring_rd)
+			var tri := Vector3(sin(ai), 0.0, -cos(ai))
+			var rout := Vector3(c.x + cos(ao) * ring_rd, y0, c.y + sin(ao) * ring_rd)
+			var tro := Vector3(sin(ao), 0.0, -cos(ao))
+			var l1 := pin.distance_to(rin)
+			var l3 := rout.distance_to(pout)
+			var seg1 := RoadKit.hermite(pin, tin * l1, rin, tri * l1, 1.5)
+			var seg3 := RoadKit.hermite(rout, tro * l3, Vector3(pout.x, y0, pout.z), tout * l3, 1.5)
+			var poly := PackedVector3Array()
+			var k := 0.0
+			while k < d0 - 0.5:
+				poly.append(curve.sample_baked(k, true))
+				k += 2.0
+			for p1 in seg1:
+				poly.append(p1)
+			var arc_n := maxi(1, int(ceil((ai - ao) * ring_rd / 1.5)))
+			for j in range(1, arc_n + 1):
+				var aa := lerpf(ai, ao, float(j) / float(arc_n))
+				poly.append(Vector3(c.x + cos(aa) * ring_rd, y0, c.y + sin(aa) * ring_rd))
+			for j in range(1, seg3.size()):
+				poly.append(seg3[j])
+			k = d1 + 2.0
+			while k < plen - 0.5:
+				poly.append(curve.sample_baked(k, true))
+				k += 2.0
+			poly.append(curve.sample_baked(plen, true))
+			var nc := _curve_from_poly(poly, false, 0.5)
+			e["curve"] = nc
+			e["length"] = nc.get_baked_length()
+
+
+func _make_car(m_id: String, paint_idx: int, highway: bool) -> TrafficCar:
+	var tc := TrafficCar.new()
+	tc.name = "NPC_%s_%d" % [m_id, paint_idx]
+	add_child(tc)
+	tc.setup(m_id, paint_idx, 1.0)
+	tc.is_highway = highway
+	_roll_driver(tc)
+	tc.impact_occurred.connect(_on_npc_impact)
+	traffic_cars.append(tc)
+	return tc
+
+
+func _roll_driver(tc: TrafficCar) -> void:
+	# Verteilung: ~68 % gute Fahrer, ~22 % Durchschnitt, ~10 % schwache Fahrer (die sind ganz lustig)
+	var roll := _rng.randf()
+	var sk := 0.9
+	if roll < 0.68:
+		sk = _rng.randf_range(0.80, 1.0)
+	elif roll < 0.90:
+		sk = _rng.randf_range(0.55, 0.80)
+	else:
+		sk = _rng.randf_range(0.25, 0.50)
+	tc.skill = sk
+	tc.drv_accel = lerpf(1.7, 3.0, sk)
+	tc.drv_brake = lerpf(2.2, 3.4, sk)
+	tc.drv_plan_brake = lerpf(3.6, 2.2, sk)     # schwache Fahrer planen spaet und bremsen dann haerter
+	tc.drv_lat_g = lerpf(4.4, 3.1, sk)          # ... und nehmen Kurven zu schnell
+	tc.drv_time_gap = lerpf(0.65, 1.35, sk)     # ... und fahren dicht auf
+	tc.drv_look = lerpf(0.36, 0.58, sk)
+	tc.drv_wobble = lerpf(0.75, 0.06, sk)
+	tc.drv_wobble_hz = _rng.randf_range(0.12, 0.30)
+	tc.drv_wobble_phase = _rng.randf() * TAU
+	tc.drv_lane_bias = _rng.randf_range(-0.2, 0.2) * (1.5 - sk)
+	tc.drv_forgets_blinker = sk < 0.5 and _rng.randf() < 0.6
+	var pace := 1.0
+	if sk >= 0.8:
+		pace = _rng.randf_range(0.96, 1.06)
+	elif sk >= 0.5:
+		pace = _rng.randf_range(0.90, 1.04)
+	elif _rng.randf() < 0.5:
+		pace = _rng.randf_range(0.80, 0.90)    # Schleicher
+	else:
+		pace = _rng.randf_range(1.08, 1.16)    # Heizer
+	tc.speed_factor = pace
+
+
+func _place_on_path(tc: TrafficCar, path: Dictionary, d: float, start_speed: float, repair: bool) -> void:
+	var curve: Curve3D = path["curve"]
+	var plen: float = float(path["length"])
+	var closed: bool = bool(path.get("closed", false))
+	var d0 := fposmod(d, plen) if closed else clampf(d, 0.0, plen)
+	var d1 := fposmod(d0 + 3.0, plen) if closed else minf(plen, d0 + 3.0)
+	var pt := curve.sample_baked(d0, true)
+	var pa := curve.sample_baked(d1, true)
+	var fwd := pa - pt
+	fwd.y = 0.0
+	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length_squared() > 0.001 else 0.0
+	tc.cur_path = path
+	tc.next_path = {}
+	tc.path_d = d0
+	var is_conn := str(path.get("kind", "edge")) == "conn"
+	tc.nav_state = TrafficCar.NavState.ROUNDABOUT if is_conn else TrafficCar.NavState.ROAD
+	if is_conn:
+		tc.current_plaza_id = int(path["plaza"])
+	elif path.has("id") and int(path["id"]) >= 0:
+		tc.current_edge_id = int(path["id"])
+	tc.reset_to_pose(pt, yaw, repair)
+	if start_speed > 0.1:
+		tc.linear_velocity = Vector3(-sin(yaw), 0.0, -cos(yaw)) * start_speed
+
+
+func _curve_from_poly(poly: PackedVector3Array, closed: bool, bake: float) -> Curve3D:
+	var c := Curve3D.new()
+	c.bake_interval = bake
+	var n := poly.size()
+	for i in range(n):
+		var prev := poly[(i - 1 + n) % n] if closed else poly[maxi(i - 1, 0)]
+		var nxt := poly[(i + 1) % n] if closed else poly[mini(i + 1, n - 1)]
+		var tan_v := (nxt - prev) / 6.0
+		c.add_point(poly[i], -tan_v, tan_v)
+	if closed:
+		var t0 := (poly[1] - poly[n - 1]) / 6.0
+		c.add_point(poly[0], -t0, t0)
+	return c
+
+
+func _build_highway_traffic(first_idx: int) -> void:
+	# Drei Spuren der A1 (langsam rechts, Mitte, schnell links). Jede Spur ist eine geschlossene Schleife.
+	var lanes: Array[Dictionary] = [
+		{"rel": 5.375, "speed": 27.0, "cars": 4},
+		{"rel": 1.625, "speed": 31.0, "cars": 4},
+		{"rel": -2.125, "speed": 35.0, "cars": 3},
+	]
+	var idx := first_idx
+	var li := 0
+	for ln in lanes:
+		var poly := HighwayNetwork.get_traffic_loop(float(ln["rel"]))
+		if poly.size() < 40:
+			continue
+		var curve := _curve_from_poly(poly, true, 1.0)
+		var plen := curve.get_baked_length()
+		var path := {
+			"id": -1 - li,
+			"kind": "loop",
+			"closed": true,
+			"curve": curve,
+			"length": plen,
+			"speed_limit": float(ln["speed"]),
+		}
+		highway_loops.append(path)
+		var count: int = int(ln["cars"])
+		for k in range(count):
+			var d := (float(k) + 0.15 + _rng.randf() * 0.5) / float(count) * plen + float(li) * plen * 0.083
+			var m_id := "vw_atlas" if (idx % 2 == 0) else "audi_rs4"
+			var tc := _make_car(m_id, idx, true)
+			_place_on_path(tc, path, d, float(ln["speed"]) * 0.85, true)
+			idx += 1
+		li += 1
 
 
 func _on_npc_impact(world_pos: Vector3, intensity: float) -> void:
@@ -116,229 +329,452 @@ func get_traffic_positions() -> Array[Vector3]:
 	return pts
 
 
-func is_roundabout_clear_for_entry(plaza_idx: int, entry_angle: float, entering_car: TrafficCar) -> bool:
-	# StVO §8 Abs. 1a: Vehicles ALREADY INSIDE the roundabout approaching from the LEFT have right-of-way!
-	# In Godot XZ (+X East, +Z South), counter-clockwise circulation decreases angle (West 180° -> South 90° -> East 0°).
-	# Therefore upstream left-approaching traffic sits at positive delta: fposmod(other_angle - entry_angle, TAU) in [0, ~110°].
-	var pl: Dictionary = plazas[plaza_idx]
-	var center: Vector2 = pl["center"]
-	var check_r: float = float(pl["cobble_r"]) + 3.5
-
-	# 1. Check Player Car inside roundabout (NPCs yield right-of-way to YOU too!!)
-	if player_car and player_car.global_position.y > -4.0:
-		var pv := Vector2(player_car.global_position.x, player_car.global_position.z) - center
-		if pv.length() < check_r and pv.length() > 3.0:
-			var p_ang := atan2(pv.y, pv.x)
-			var up_arc := fposmod(p_ang - entry_angle, TAU)
-			if up_arc < 2.05 or up_arc > (TAU - 0.32):
-				return false
-
-	# 2. Check ALL other NPC cars circulating inside this roundabout!
-	for other in traffic_cars:
-		if other == entering_car or not is_instance_valid(other):
-			continue
-		var ov := Vector2(other.global_position.x, other.global_position.z) - center
-		if ov.length() < check_r and ov.length() > 3.0:
-			var o_ang := atan2(ov.y, ov.x)
-			var up_arc := fposmod(o_ang - entry_angle, TAU)
-			if up_arc < 1.92 or up_arc > (TAU - 0.30):
-				return false
-	return true
-
-
-func _choose_next_exit_edge(plaza_idx: int, came_from_plaza: int) -> int:
+# ==============================================================================
+# KREISVERKEHR: VERBINDER-PFADE (Zufahrt -> Kreisel -> Ausfahrt als eine glatte Kurve)
+# ==============================================================================
+func _choose_next_exit_edge(plaza_idx: int, came_from_plaza: int, in_edge_id: int) -> int:
 	var pl: Dictionary = plazas[plaza_idx]
 	var out_list: Array = pl["out_edges"]
 	if out_list.is_empty():
-		return 0
-	var preferred: Array[int] = []
+		return in_edge_id
+	var in_edge: Dictionary = _de[in_edge_id]
+	var entry_ang: float = float(in_edge["entry_angle"])
+	var good: Array[int] = []
+	var ok: Array[int] = []
 	for eid in out_list:
-		var e: Dictionary = edges[int(eid)]
-		if int(e["to_plaza"]) != came_from_plaza:
-			preferred.append(int(eid))
-	if not preferred.is_empty():
-		return preferred[_rng.randi() % preferred.size()]
+		var e: Dictionary = _de[int(eid)]
+		var delta := fposmod(entry_ang - float(e["exit_angle"]), TAU)
+		var is_uturn := int(e["to_plaza"]) == came_from_plaza
+		if not is_uturn and delta >= 0.5:
+			good.append(int(eid))
+		elif delta >= 0.5:
+			ok.append(int(eid))
+	if not good.is_empty():
+		return good[_rng.randi() % good.size()]
+	if not ok.is_empty():
+		return ok[_rng.randi() % ok.size()]
 	return int(out_list[_rng.randi() % out_list.size()])
+
+
+func _get_connector(edge_id: int, exit_id: int) -> Dictionary:
+	var key := edge_id * 1000 + exit_id
+	if _connectors.has(key):
+		return _connectors[key]
+	var e: Dictionary = _de[edge_id]
+	var x: Dictionary = _de[exit_id]
+	var pl: Dictionary = plazas[int(e["to_plaza"])]
+	var c: Vector2 = pl["center"]
+	var ring_r: float = float(pl["ring_r"])
+	var ec: Curve3D = e["curve"]
+	var elen: float = float(e["length"])
+	var xc: Curve3D = x["curve"]
+	var xlen: float = float(x["length"])
+
+	var from_d := maxf(elen - STOP_BEFORE_END, elen * 0.5)
+	var s0 := ec.sample_baked(from_d, true)
+	var s0_prev := ec.sample_baked(maxf(0.0, from_d - 6.0), true)
+	var d_e := s0 - s0_prev
+	d_e.y = 0.0
+	d_e = d_e.normalized() if d_e.length_squared() > 0.0001 else Vector3(0.0, 0.0, 1.0)
+	var xp := xc.sample_baked(0.0, true)
+	var xp_next := xc.sample_baked(minf(xlen, 6.0), true)
+	var d_x := xp_next - xp
+	d_x.y = 0.0
+	d_x = d_x.normalized() if d_x.length_squared() > 0.0001 else Vector3(0.0, 0.0, 1.0)
+
+	var a_e: float = float(e["entry_angle"])
+	var delta := fposmod(a_e - float(x["exit_angle"]), TAU)
+	var phi_in := minf(0.6, delta * 0.35)
+	var phi_out := minf(0.9, delta * 0.55)
+	var a_in := a_e - phi_in
+	var a_out := a_e - delta + phi_out
+	var y0 := s0.y
+
+	var r_in := Vector3(c.x + cos(a_in) * ring_r, y0, c.y + sin(a_in) * ring_r)
+	var t_in := Vector3(sin(a_in), 0.0, -cos(a_in))
+	var r_out := Vector3(c.x + cos(a_out) * ring_r, y0, c.y + sin(a_out) * ring_r)
+	var t_out := Vector3(sin(a_out), 0.0, -cos(a_out))
+
+	var l1 := s0.distance_to(r_in)
+	var seg1 := RoadKit.hermite(s0, d_e * l1, r_in, t_in * l1, 1.5)
+	var l3 := r_out.distance_to(xp)
+	var seg3 := RoadKit.hermite(r_out, t_out * l3, Vector3(xp.x, y0, xp.z), d_x * l3, 1.5)
+
+	var poly := PackedVector3Array()
+	for p in seg1:
+		poly.append(p)
+	var arc_n := maxi(1, int(ceil((a_in - a_out) * ring_r / 1.5)))
+	for i in range(1, arc_n + 1):
+		var a := lerpf(a_in, a_out, float(i) / float(arc_n))
+		poly.append(Vector3(c.x + cos(a) * ring_r, y0, c.y + sin(a) * ring_r))
+	for i in range(1, seg3.size()):
+		poly.append(seg3[i])
+
+	var curve := _curve_from_poly(poly, false, 0.5)
+	var conn := {
+		"id": -100,
+		"kind": "conn",
+		"curve": curve,
+		"length": curve.get_baked_length(),
+		"from_d": from_d,
+		"speed_limit": ROUNDABOUT_SPEED,
+		"next": x,
+		"plaza": int(e["to_plaza"]),
+		"entry_angle": a_e,
+		"delta": delta,
+	}
+	_connectors[key] = conn
+	return conn
+
+
+func _eff_end(path: Dictionary, nxt: Dictionary) -> float:
+	if not nxt.is_empty() and nxt.has("from_d"):
+		return float(nxt["from_d"])
+	return float(path["length"])
+
+
+func _roundabout_clear(plaza_idx: int, entry_angle: float, me: TrafficCar, waited: float) -> bool:
+	# Wer schon im Kreisel faehrt (gegen den Uhrzeigersinn), hat Vorfahrt. Wartende Autos zaehlen NICHT mit.
+	var pl: Dictionary = plazas[plaza_idx]
+	var center: Vector2 = pl["center"]
+	var ring_r: float = float(pl["ring_r"])
+	var check_r: float = float(pl["cobble_r"]) + 3.5
+	var arc_need := 20.0 - (9.0 if waited > 8.0 else 0.0)
+
+	if player_car and player_car.global_position.y > -4.0:
+		var pv := Vector2(player_car.global_position.x, player_car.global_position.z) - center
+		if pv.length() < check_r and pv.length() > 3.0:
+			var up_arc := fposmod(atan2(pv.y, pv.x) - entry_angle, TAU)
+			if up_arc * ring_r < arc_need + 6.0 or up_arc > (TAU - 0.4):
+				return false
+
+	for other in traffic_cars:
+		if other == me or not is_instance_valid(other):
+			continue
+		if other.nav_state != TrafficCar.NavState.ROUNDABOUT or other.current_plaza_id != plaza_idx:
+			continue
+		var ov := Vector2(other.global_position.x, other.global_position.z) - center
+		if ov.length() < 2.0:
+			continue
+		var up := fposmod(atan2(ov.y, ov.x) - entry_angle, TAU)
+		if up * ring_r < arc_need or up > (TAU - 5.0 / maxf(ring_r, 6.0)):
+			return false
+	return true
+
+
+# ==============================================================================
+# PFAD-HILFSFUNKTIONEN
+# ==============================================================================
+func _progress(curve: Curve3D, plen: float, hint: float, pos: Vector3, closed: bool, ref_y: float) -> float:
+	var best_d := hint
+	var best_q := 1.0e18
+	var d := hint - 5.0
+	while d <= hint + 16.0:
+		var dd := d
+		if closed:
+			dd = fposmod(d, plen)
+		elif d < 0.0 or d > plen:
+			d += 1.25
+			continue
+		var p := curve.sample_baked(dd, true)
+		var dx := p.x - pos.x
+		var dz := p.z - pos.z
+		var q := dx * dx + dz * dz
+		if q < best_q:
+			best_q = q
+			best_d = d
+		d += 1.25
+	if best_q > 144.0:
+		return curve.get_closest_offset(Vector3(pos.x, ref_y, pos.z))
+	if closed:
+		return fposmod(best_d, plen)
+	return clampf(best_d, 0.0, plen)
+
+
+func _chain_point(tc: TrafficCar, ahead: float) -> Vector3:
+	var cur: Dictionary = tc.cur_path
+	var nxt: Dictionary = tc.next_path
+	var d: float = tc.path_d + ahead
+	if bool(cur.get("closed", false)):
+		return (cur["curve"] as Curve3D).sample_baked(fposmod(d, float(cur["length"])), true)
+	for _hop in range(3):
+		var end_d := _eff_end(cur, nxt)
+		if d <= end_d or nxt.is_empty():
+			return (cur["curve"] as Curve3D).sample_baked(minf(d, float(cur["length"])), true)
+		d -= end_d
+		cur = nxt
+		nxt = cur.get("next", {})
+	return (cur["curve"] as Curve3D).sample_baked(minf(d, float(cur["length"])), true)
+
+
+func _advance_path(tc: TrafficCar) -> void:
+	var path: Dictionary = tc.cur_path
+	if bool(path.get("closed", false)):
+		return
+	# Kreisel-Ausfahrt rechtzeitig waehlen, damit die Vorausschau die Kurve schon kennt
+	if tc.next_path.is_empty() and str(path.get("kind", "edge")) == "edge":
+		if tc.path_d > float(path["length"]) - 90.0:
+			var exit_id := _choose_next_exit_edge(int(path["to_plaza"]), int(path["from_plaza"]), int(path["id"]))
+			tc.next_path = _get_connector(int(path["id"]), exit_id)
+	if tc.next_path.is_empty() and str(path.get("kind", "edge")) == "conn":
+		tc.next_path = path["next"]
+	if tc.next_path.is_empty():
+		return
+	var end_d := _eff_end(path, tc.next_path)
+	var reached := tc.path_d >= end_d - 0.2
+	if not reached and str(path.get("kind", "edge")) == "conn":
+		var endp := (path["curve"] as Curve3D).sample_baked(end_d, true)
+		var ddx := endp.x - tc.global_position.x
+		var ddz := endp.z - tc.global_position.z
+		reached = ddx * ddx + ddz * ddz < 16.0
+	if reached:
+		var nxt: Dictionary = tc.next_path
+		tc.path_d = maxf(0.0, tc.path_d - end_d)
+		tc.cur_path = nxt
+		tc.next_path = nxt.get("next", {})
+		if str(nxt.get("kind", "edge")) == "conn":
+			tc.nav_state = TrafficCar.NavState.ROUNDABOUT
+			tc.current_plaza_id = int(nxt["plaza"])
+			tc.yield_wait_timer = 0.0
+			tc.is_yielding = false
+		else:
+			tc.nav_state = TrafficCar.NavState.ROAD
+			tc.current_edge_id = int(nxt["id"])
+			tc.edge_dist = tc.path_d
+
+
+func _plan_speed(tc: TrafficCar, limit: float) -> float:
+	# Vorausplanen: vor jeder Kurve rechtzeitig und weich auf Kurventempo runter
+	var best := limit
+	var b := tc.drv_plan_brake
+	var ay := tc.drv_lat_g
+	for s in PLAN_STEPS:
+		var pa := _chain_point(tc, s)
+		var pb := _chain_point(tc, s + 3.0)
+		var pc := _chain_point(tc, s + 6.0)
+		var abx := pb.x - pa.x
+		var abz := pb.z - pa.z
+		var bcx := pc.x - pb.x
+		var bcz := pc.z - pb.z
+		var acx := pc.x - pa.x
+		var acz := pc.z - pa.z
+		var lab := sqrt(abx * abx + abz * abz)
+		var lbc := sqrt(bcx * bcx + bcz * bcz)
+		var lac := sqrt(acx * acx + acz * acz)
+		if lab < 0.5 or lbc < 0.5 or lac < 0.5:
+			continue
+		var cr := absf(abx * bcz - abz * bcx)
+		var kappa := 2.0 * cr / (lab * lbc * lac)
+		var v_allow := minf(limit, sqrt(ay / maxf(kappa, 0.0004)))
+		var v_plan := sqrt(v_allow * v_allow + 2.0 * b * (s + 3.0))
+		best = minf(best, v_plan)
+	return best
+
+
+func _corridor_hit(pts: PackedVector3Array, q: Vector3, thresh: float) -> float:
+	# Liegt q im Fahrschlauch (Polylinie der Vorausschau-Punkte)? Rueckgabe: Pfad-Entfernung oder -1
+	var cum := 0.0
+	var t2 := thresh * thresh
+	for k in range(pts.size() - 1):
+		var a := pts[k]
+		var b := pts[k + 1]
+		var abx := b.x - a.x
+		var abz := b.z - a.z
+		var seg2 := abx * abx + abz * abz
+		if seg2 < 0.0001:
+			continue
+		var seg := sqrt(seg2)
+		var t := clampf(((q.x - a.x) * abx + (q.z - a.z) * abz) / seg2, 0.0, 1.0)
+		var cx := a.x + abx * t - q.x
+		var cz := a.z + abz * t - q.z
+		if cx * cx + cz * cz < t2:
+			var s := cum + t * seg
+			if s > 1.0:
+				return s
+		cum += seg
+	return -1.0
+
+
+func _find_lead(idx: int, tc: TrafficCar, pts: PackedVector3Array) -> Vector2:
+	var best_gap := INF
+	var best_v := 0.0
+	var my_pos := pts[0]
+	var my_fwd := -tc.global_transform.basis.z
+	my_fwd.y = 0.0
+	my_fwd = my_fwd.normalized() if my_fwd.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+
+	for j in range(traffic_cars.size()):
+		if j == idx:
+			continue
+		var o := traffic_cars[j]
+		if not is_instance_valid(o):
+			continue
+		var op := o.global_position
+		var dx := op.x - my_pos.x
+		var dz := op.z - my_pos.z
+		if dx * dx + dz * dz > 2704.0 or absf(op.y - my_pos.y) > 6.0:
+			continue
+		var hit := _corridor_hit(pts, op, 2.3)
+		if hit >= 0.0:
+			var gap := hit - CAR_LEN
+			if gap < best_gap:
+				best_gap = gap
+				var ov := Vector3(o.linear_velocity.x, 0.0, o.linear_velocity.z)
+				best_v = maxf(0.0, ov.dot(my_fwd))
+
+	if player_car and player_car.global_position.y > -4.0:
+		var pp := player_car.global_position
+		var pdx := pp.x - my_pos.x
+		var pdz := pp.z - my_pos.z
+		if pdx * pdx + pdz * pdz < 2704.0 and absf(pp.y - my_pos.y) < 6.0:
+			var phit := _corridor_hit(pts, pp, 2.5)
+			if phit >= 0.0:
+				var pgap := phit - CAR_LEN
+				if pgap < best_gap:
+					best_gap = pgap
+					var pvv := Vector3(player_car.linear_velocity.x, 0.0, player_car.linear_velocity.z)
+					best_v = maxf(0.0, pvv.dot(my_fwd))
+
+	# Fussgaenger (Spieler zu Fuss): hoeflich anhalten
+	if player_character and player_character.visible:
+		var cp := player_character.global_position
+		var cdx := cp.x - my_pos.x
+		var cdz := cp.z - my_pos.z
+		if cdx * cdx + cdz * cdz < 900.0 and absf(cp.y - my_pos.y) < 4.0:
+			var chit := _corridor_hit(pts, cp, 1.8)
+			if chit >= 0.0:
+				var cgap := chit - 2.6
+				if cgap < best_gap:
+					best_gap = cgap
+					best_v = 0.0
+	return Vector2(best_gap, best_v)
+
+
+# ==============================================================================
+# SIMULATION
+# ==============================================================================
+func _maybe_recycle(tc: TrafficCar) -> bool:
+	if tc.car_health < 18.0 and player_car and tc.global_position.distance_to(player_car.global_position) > 95.0:
+		if tc.is_highway:
+			_place_on_path(tc, tc.cur_path, tc.path_d + 80.0, 18.0, true)
+		else:
+			var resp_edge: Dictionary = _de[tc.current_edge_id]
+			_place_on_path(tc, resp_edge, float(resp_edge["length"]) * 0.35, 0.0, true)
+		return true
+	return false
 
 
 func _physics_process(delta: float) -> void:
 	if _suspended or traffic_cars.is_empty():
 		return
 	var dt := maxf(delta, 0.001)
-	var car_count := traffic_cars.size()
-
-	for i in range(car_count):
+	_frame += 1
+	for i in range(traffic_cars.size()):
 		var tc := traffic_cars[i]
-		if not is_instance_valid(tc):
+		if not is_instance_valid(tc) or tc.cur_path.is_empty():
 			continue
-
-		# Recycle totaled / badly knocked off-road NPC once player is safely out of view (>95m)
-		if tc.car_health < 18.0 and player_car and tc.global_position.distance_to(player_car.global_position) > 95.0:
-			var resp_edge: Dictionary = edges[tc.current_edge_id]
-			var rc: Curve3D = resp_edge["curve"]
-			var rd := float(resp_edge["length"]) * 0.35
-			var rp := rc.sample_baked(rd, true)
-			var ra := rc.sample_baked(rd + 3.0, true)
-			var rf := ra - rp
-			tc.nav_state = TrafficCar.NavState.ROAD
-			tc.edge_dist = rd
-			tc.reset_to_pose(rp, atan2(-rf.x, -rf.z), true)
+		if _maybe_recycle(tc):
 			continue
+		_drive_car(i, tc, dt)
 
-		var my_pos := tc.global_position
-		var my_fwd := -tc.global_transform.basis.z
-		var my_right := tc.global_transform.basis.x
-		var steer_target := my_pos + my_fwd * 8.0
-		var target_spd := 9.5
-		var force_brake := false
-		var want_blinker := TrafficCar.BlinkerMode.OFF
-		tc.is_yielding = false
 
-		# ======================================================================
-		# STVO NAVIGATION STATE MACHINE: ROAD -> YIELD_ENTRY -> ROUNDABOUT -> ROAD
-		# ======================================================================
-		if tc.nav_state == TrafficCar.NavState.ROAD:
-			var edge: Dictionary = edges[tc.current_edge_id]
-			var curve: Curve3D = edge["curve"]
-			var elen: float = float(edge["length"])
-			var close_d := curve.get_closest_offset(Vector3(my_pos.x, 0.03, my_pos.z))
-			tc.edge_dist = maxf(tc.edge_dist, close_d)
-			# Allow smooth recovery if knocked backwards by a crash
-			if absf(close_d - tc.edge_dist) > 12.0:
-				tc.edge_dist = close_d
+func _drive_car(idx: int, tc: TrafficCar, dt: float) -> void:
+	var my_pos := tc.global_position
+	var path: Dictionary = tc.cur_path
+	var closed: bool = bool(path.get("closed", false))
+	var is_conn := str(path.get("kind", "edge")) == "conn"
 
-			var look_d := minf(elen, tc.edge_dist + 9.5)
-			steer_target = curve.sample_baked(look_d, true)
-			target_spd = float(edge["speed_limit"]) * tc.speed_factor
+	# 1. Fortschritt auf dem Pfad + Pfadwechsel (Strasse -> Kreisel-Verbinder -> Strasse)
+	tc.path_d = _progress(path["curve"], float(path["length"]), tc.path_d, my_pos, closed, my_pos.y if tc.is_highway else 0.03)
+	_advance_path(tc)
+	path = tc.cur_path
+	is_conn = str(path.get("kind", "edge")) == "conn"
+	tc.edge_dist = tc.path_d
 
-			# Adapt smoothly to curved bends ahead
-			var p1 := curve.sample_baked(minf(elen, tc.edge_dist + 6.0), true)
-			var p2 := curve.sample_baked(minf(elen, tc.edge_dist + 14.0), true)
-			var d1 := Vector2(p1.x - my_pos.x, p1.z - my_pos.z).normalized()
-			var d2 := Vector2(p2.x - p1.x, p2.z - p1.z).normalized()
-			if d1.length_squared() > 0.1 and d2.length_squared() > 0.1:
-				target_spd *= lerpf(0.62, 1.0, smoothstep(0.72, 0.97, clampf(d1.dot(d2), -1.0, 1.0)))
+	# 2. Zielgeschwindigkeit: Limit, Kurven (vorausgeplant)
+	var pace := clampf(tc.speed_factor, 0.85, 1.05) if is_conn else tc.speed_factor
+	var limit: float = float(path.get("speed_limit", 10.0)) * pace
+	if (_frame + idx) % 4 == 0:
+		tc.plan_speed = _plan_speed(tc, limit)
+	var target_spd := minf(limit, tc.plan_speed)
 
-			# Approach Roundabout Yield Zone (last 17m before entering roundabout!)
-			if tc.edge_dist >= elen - 17.0:
-				tc.nav_state = TrafficCar.NavState.YIELD_ENTRY
-				tc.current_plaza_id = int(edge["to_plaza"])
-				tc.yield_wait_timer = 0.0
-
-		elif tc.nav_state == TrafficCar.NavState.YIELD_ENTRY:
-			var edge: Dictionary = edges[tc.current_edge_id]
-			var curve: Curve3D = edge["curve"]
-			var elen: float = float(edge["length"])
-			var yield_pt: Vector3 = edge["yield_pos"]
-			var dist_to_yield := Vector2(yield_pt.x - my_pos.x, yield_pt.z - my_pos.z).length()
-			var entry_ang: float = float(edge["entry_angle"])
-			var pl: Dictionary = plazas[tc.current_plaza_id]
-			var ring_r: float = float(pl["ring_r"])
-			var p_center: Vector2 = pl["center"]
-
-			# Aim smoothly along the entry tangent into counter-clockwise roundabout circulation
-			var merge_ang := entry_ang - 0.28
-			steer_target = Vector3(p_center.x + cos(merge_ang) * ring_r, 0.03, p_center.y + sin(merge_ang) * ring_r)
-			if dist_to_yield > 5.0:
-				steer_target = yield_pt
-
-			var clear := is_roundabout_clear_for_entry(tc.current_plaza_id, entry_ang, tc)
-			if not clear and tc.yield_wait_timer < 8.5:
+	# 3. Vorfahrt am Kreisel: an der Haltelinie warten, wenn im Kreisel jemand Vorfahrt hat
+	var stop_gap := INF
+	tc.is_yielding = false
+	if not is_conn and not tc.next_path.is_empty() and str(tc.next_path.get("kind", "")) == "conn":
+		var conn: Dictionary = tc.next_path
+		var dist_stop: float = float(conn["from_d"]) - tc.path_d
+		var v_entry := 4.6 * lerpf(0.8, 1.0, tc.skill)
+		target_spd = minf(target_spd, sqrt(v_entry * v_entry + 2.0 * tc.drv_plan_brake * maxf(dist_stop, 0.0)))
+		if dist_stop < 32.0:
+			tc.nav_state = TrafficCar.NavState.YIELD_ENTRY
+			tc.current_plaza_id = int(conn["plaza"])
+			if not _roundabout_clear(int(conn["plaza"]), float(conn["entry_angle"]), tc, tc.yield_wait_timer):
 				tc.is_yielding = true
 				tc.yield_wait_timer += dt
-				if dist_to_yield < 9.0:
-					force_brake = true
-					target_spd = 0.0
-				else:
-					target_spd = clampf(dist_to_yield * 0.55, 1.5, 6.0)
+				stop_gap = maxf(dist_stop - 2.6, 0.0)
 			else:
-				# Roundabout is CLEAR -> merge smoothly into counter-clockwise Kreisverkehr!
-				target_spd = 6.8
-				if dist_to_yield < 4.5 or Vector2(my_pos.x, my_pos.z).distance_to(p_center) < float(pl["cobble_r"]) + 1.5:
-					tc.nav_state = TrafficCar.NavState.ROUNDABOUT
-					tc.roundabout_angle = atan2(my_pos.z - p_center.y, my_pos.x - p_center.x)
-					tc.roundabout_travelled = 0.0
-					tc.target_exit_edge_id = _choose_next_exit_edge(tc.current_plaza_id, int(edge["from_plaza"]))
+				tc.yield_wait_timer = 0.0
+		elif tc.nav_state == TrafficCar.NavState.YIELD_ENTRY:
+			tc.nav_state = TrafficCar.NavState.ROAD
 
-		elif tc.nav_state == TrafficCar.NavState.ROUNDABOUT:
-			var pl: Dictionary = plazas[tc.current_plaza_id]
-			var p_center: Vector2 = pl["center"]
-			var ring_r: float = float(pl["ring_r"])
-			var cur_ang := atan2(my_pos.z - p_center.y, my_pos.x - p_center.x)
-			# Measure counter-clockwise progress (angle decreasing!)
-			var step_ccw := fposmod(tc.roundabout_angle - cur_ang, TAU)
-			if step_ccw < 1.2:
-				tc.roundabout_travelled += step_ccw
-			tc.roundabout_angle = cur_ang
+	# 4. Hindernisse / Vordermann entlang des eigenen Pfads (auch in Kurven und im Kreisel)
+	var look_pts := PackedVector3Array()
+	look_pts.append(my_pos)
+	for s in LOOK_STEPS:
+		look_pts.append(_chain_point(tc, s))
+	var lead := _find_lead(idx, tc, look_pts)
+	var gap := lead.x
+	var lead_v := lead.y
+	if stop_gap < gap:
+		gap = stop_gap
+		lead_v = 0.0
 
-			var exit_edge: Dictionary = edges[tc.target_exit_edge_id]
-			var exit_ang: float = float(exit_edge["exit_angle"])
-			var rem_ccw := fposmod(cur_ang - exit_ang, TAU)
+	# 5. Lenkziel: Vorausschau-Punkt (Pure Pursuit) + Spurversatz/Pendeln je nach Fahrer
+	var v := maxf(tc.forward_speed, 0.0)
+	var look_dist := clampf(3.0 + v * tc.drv_look, 4.5, 26.0)
+	var tgt := _chain_point(tc, look_dist)
+	var tgt2 := _chain_point(tc, look_dist + 2.0)
+	var wob := tc.drv_wobble * sin(TAU * tc.drv_wobble_hz * tc._life_t + tc.drv_wobble_phase)
+	var lat := tc.drv_lane_bias + wob
+	if is_conn:
+		lat *= 0.2
+	elif tc.is_highway:
+		lat *= 0.6
+	var dir := tgt2 - tgt
+	dir.y = 0.0
+	if dir.length_squared() > 0.0001:
+		tgt += dir.normalized().cross(Vector3.UP) * lat
 
-			# StVO §9a: Flash AMBER RIGHT BLINKER (~45° before exiting roundabout!)
-			if tc.roundabout_travelled > 0.30 and rem_ccw < 0.85:
-				want_blinker = TrafficCar.BlinkerMode.RIGHT
+	# 6. Blinker: im Kreisel vor der Ausfahrt rechts
+	var want_blinker := TrafficCar.BlinkerMode.OFF
+	if is_conn and not tc.drv_forgets_blinker:
+		if float(path["length"]) - tc.path_d < 24.0 and tc.path_d > 8.0:
+			want_blinker = TrafficCar.BlinkerMode.RIGHT
 
-			# Exit smoothly onto the chosen outgoing street's right-hand lane!
-			if tc.roundabout_travelled > 0.35 and rem_ccw < 0.28:
-				tc.nav_state = TrafficCar.NavState.ROAD
-				tc.current_edge_id = tc.target_exit_edge_id
-				tc.edge_dist = 0.0
-				var out_c: Curve3D = exit_edge["curve"]
-				steer_target = out_c.sample_baked(minf(float(exit_edge["length"]), 10.0), true)
-				target_spd = 7.8
-			else:
-				# Continue circulating cleanly counter-clockwise around the cobblestone ring!
-				var look_ang := cur_ang - (8.0 / maxf(8.0, ring_r))
-				steer_target = Vector3(p_center.x + cos(look_ang) * ring_r, 0.03, p_center.y + sin(look_ang) * ring_r)
-				target_spd = 6.8 * tc.speed_factor # ~24 km/h authentic roundabout pace
+	# 7. Festgefahren? (nur wenn nichts im Weg ist und niemand Vorfahrt hat)
+	if tc.speed_kmh < 1.5 and gap > 8.0 and not tc.is_yielding and tc.crash_recovery_timer <= 0.0:
+		tc.stuck_timer += dt
+	else:
+		tc.stuck_timer = 0.0
+	var on_pt := (path["curve"] as Curve3D).sample_baked(minf(tc.path_d, float(path["length"])), true)
+	var off_x := on_pt.x - my_pos.x
+	var off_z := on_pt.z - my_pos.z
+	if off_x * off_x + off_z * off_z > 49.0 and tc.crash_recovery_timer <= 0.0:
+		tc.lost_timer += dt
+	else:
+		tc.lost_timer = 0.0
+	if tc.lost_timer > 5.0:
+		var far_pl := (not player_car) or my_pos.distance_to(player_car.global_position) > 40.0
+		if far_pl:
+			_place_on_path(tc, tc.cur_path, tc.path_d + 2.0, 2.0, false)
+			tc.lost_timer = 0.0
+		else:
+			tc.lost_timer = 3.0
+	if tc.stuck_timer > 9.0:
+		var far_from_player := (not player_car) or my_pos.distance_to(player_car.global_position) > 40.0
+		if far_from_player:
+			_place_on_path(tc, tc.cur_path, tc.path_d + 2.0, 2.0, false)
+		tc.stuck_timer = 4.0
 
-		# ======================================================================
-		# UNIVERSAL FORWARD SAFETY: SAFE FOLLOWING DISTANCE & PEDESTRIAN BRAKING
-		# ======================================================================
-		if tc.crash_recovery_timer <= 0.0:
-			# 1. Player Car ahead in our path
-			if player_car and player_car.global_position.y > -4.0:
-				var to_p := player_car.global_position - my_pos
-				to_p.y = 0.0
-				var dp := to_p.length()
-				if dp < 18.0:
-					var fp := to_p.dot(my_fwd)
-					var lp := absf(to_p.dot(my_right))
-					if fp > 1.0 and lp < 3.2:
-						if fp < 8.8:
-							force_brake = true
-						else:
-							target_spd = minf(target_spd, clampf((fp - 8.0) * 0.9, 1.0, target_spd))
-
-			# 2. Player walking on foot ([F]) — yield politely so pedestrian can cross!
-			if not force_brake and player_character and player_character.visible:
-				var to_c := player_character.global_position - my_pos
-				to_c.y = 0.0
-				var fc := to_c.dot(my_fwd)
-				var lc := absf(to_c.dot(my_right))
-				if fc > 0.5 and fc < 13.5 and lc < 2.8:
-					force_brake = true
-
-			# 3. Other NPC vehicles ahead in same lane / roundabout
-			if not force_brake:
-				for j in range(car_count):
-					if i == j:
-						continue
-					var other := traffic_cars[j]
-					if not is_instance_valid(other):
-						continue
-					var to_o := other.global_position - my_pos
-					to_o.y = 0.0
-					if to_o.length_squared() > 360.0:
-						continue
-					var fo := to_o.dot(my_fwd)
-					var lo := absf(to_o.dot(my_right))
-					if fo > 1.2 and lo < 3.0:
-						if fo < 9.5:
-							force_brake = true
-							break
-						else:
-							target_spd = minf(target_spd, minf(other.forward_speed + 0.4, target_spd * 0.65))
-
-		tc.drive_physics(dt, steer_target, target_spd, force_brake, want_blinker)
+	tc.drive_physics(dt, tgt, target_spd, gap, lead_v, want_blinker)

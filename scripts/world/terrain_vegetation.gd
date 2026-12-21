@@ -8,12 +8,18 @@ const CELL := 96.0
 const VIS_TREES := 430.0
 const VIS_ROCKS := 260.0
 const COLLIDE_RANGE := 150.0
+const SHADOW_RANGE := 150.0   # Baumschatten nur in Spielernaehe (weiter weg ist der Schatten kaum zu sehen)
+const SHADOW_HYST := 15.0     # Hysterese gegen Flackern an der Grenze
 const TREE_STRIDE := 6   # x, z, y, scale, yaw, species
 const ROCK_STRIDE := 6   # x, z, y, scale, yaw, variant
 
 var _cells: Dictionary = {}          # Vector2i -> {"trees": Array[[xform, species]], "rocks": Array[[xform, variant]]}
 var _bodies: Dictionary = {}         # Vector2i -> StaticBody3D
 var _timer := 0.0
+var _wanted: Dictionary = {}
+var _pending: Array[Vector2i] = []
+var _tree_mms: Array[MultiMeshInstance3D] = []   # Baum-MultiMeshes, deren Schattenwurf nach Entfernung geschaltet wird
+var _tree_mm_center: Dictionary = {}             # MultiMeshInstance3D -> lokaler AABB-Mittelpunkt
 
 
 func load_from_files(trees_path: String, rocks_path: String) -> void:
@@ -83,9 +89,18 @@ func _add_mm(mesh: Mesh, xfs: Array, vis_end: float, shadows: bool) -> void:
 	mmi.visibility_range_end_margin = 30.0
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(mmi)
+	if shadows:
+		_tree_mms.append(mmi)
+		_tree_mm_center[mmi] = mmi.get_aabb().get_center()
 
 
 func _process(delta: float) -> void:
+	# Pro Frame hoechstens ein neuer Kollisionskoerper (vermeidet Ruckler beim Betreten einer Zelle)
+	while not _pending.is_empty():
+		var nk: Vector2i = _pending.pop_front()
+		if _wanted.has(nk) and not _bodies.has(nk):
+			_bodies[nk] = _make_body(nk)
+			break
 	_timer -= delta
 	if _timer > 0.0:
 		return
@@ -94,22 +109,36 @@ func _process(delta: float) -> void:
 	if cam == null:
 		return
 	var p := cam.global_position
+	_update_tree_shadows(p)
 	var cx0 := int(floor((p.x - COLLIDE_RANGE) / CELL))
 	var cx1 := int(floor((p.x + COLLIDE_RANGE) / CELL))
 	var cz0 := int(floor((p.z - COLLIDE_RANGE) / CELL))
 	var cz1 := int(floor((p.z + COLLIDE_RANGE) / CELL))
-	var wanted := {}
+	_wanted = {}
+	_pending.clear()
 	for cz in range(cz0, cz1 + 1):
 		for cx in range(cx0, cx1 + 1):
 			var key := Vector2i(cx, cz)
 			if _cells.has(key):
-				wanted[key] = true
+				_wanted[key] = true
 				if not _bodies.has(key):
-					_bodies[key] = _make_body(key)
+					_pending.append(key)
 	for key in _bodies.keys():
-		if not wanted.has(key):
+		if not _wanted.has(key):
 			(_bodies[key] as Node).queue_free()
 			_bodies.erase(key)
+
+
+func _update_tree_shadows(cam_pos: Vector3) -> void:
+	for mmi in _tree_mms:
+		var c: Vector3 = mmi.global_transform * (_tree_mm_center[mmi] as Vector3)
+		var d := c.distance_to(cam_pos)
+		var casting := mmi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Zellen sind 96 m breit: Mittelpunkt-Abstand minus halbe Zellbreite ~ naechster Baum
+		if casting and d > SHADOW_RANGE + CELL * 0.5 + SHADOW_HYST:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif not casting and d < SHADOW_RANGE + CELL * 0.5:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func _make_body(key: Vector2i) -> StaticBody3D:

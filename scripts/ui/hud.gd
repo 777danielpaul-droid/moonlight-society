@@ -503,6 +503,8 @@ func _process(delta: float) -> void:
 	if player_car:
 		_speed_label.text = str(int(round(player_car.speed_kmh)))
 		_gear_label.text = "R" if player_car.current_gear < 0 else str(player_car.current_gear)
+		var car_redline := maxf(3000.0, player_car.redline_rpm)
+		_rpm_bar.max_value = maxf(11000.0, car_redline * 1.08)
 		_rpm_bar.value = player_car.rpm
 		_rpm_text.text = "%d RPM" % int(player_car.rpm)
 		_nitro_bar.value = player_car.nitro_amount
@@ -517,10 +519,11 @@ func _process(delta: float) -> void:
 				_handbrake_label.text = "HANDBREMSE [SPACE]"
 				_handbrake_label.add_theme_color_override("font_color", Color(0.45, 0.48, 0.60))
 
-		# Dynamic redline color on RPM bar
+		# Dynamic redline color on RPM bar (skaliert mit der roten Linie des Motors)
 		var rpm_fg := _rpm_bar.get_theme_stylebox("fill") as StyleBoxFlat
 		if rpm_fg:
-			rpm_fg.bg_color = Color(1.0, 0.12, 0.08) if player_car.rpm > 10000.0 else (UITheme.COL_PINK if player_car.rpm > 8800.0 else (UITheme.COL_VIOLET if player_car.rpm > 5000.0 else UITheme.COL_CYAN))
+			var rpm_frac := player_car.rpm / car_redline
+			rpm_fg.bg_color = Color(1.0, 0.12, 0.08) if rpm_frac > 1.10 else (UITheme.COL_PINK if rpm_frac > 0.98 else (UITheme.COL_VIOLET if rpm_frac > 0.56 else UITheme.COL_CYAN))
 
 		# Live Vehicle Health / Damage & Headlight Indicator
 		if _health_bar and _health_label:

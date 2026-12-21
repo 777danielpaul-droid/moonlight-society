@@ -3,7 +3,6 @@
 ## Realistic High-Poly 3D Vehicles
 - **Ferrari Supercar (`assets/models/ferrari/ferrari_godot.glb`)** — Official Three.js Example Models (`mrdoob/three.js`, MIT License), customized with Dark Purple Metallic paint, Glowing Toxic Green rims, tinted glass & Liberty Walk aero kit.
 - **Lamborghini Aventador SVJ (`assets/models/cars_realistic/lamborghini_aventador.glb`)** — Open-source Three.js 3D Configurator (`moizahmad418/aventador-3d-configurator`).
-- **Nissan GT-R R35 CAD Model (`assets/models/cars_realistic/nissan_gtr.glb`)** — Open-source CAD GT-R (`Enginerd14/Nissan-GTR-CAD-model-and-Character-Control`), used for GT-R R35 & Stealth Police Interceptors.
 
 ## Characters
 
@@ -13,8 +12,14 @@
 - **Modern Apartment Building (`apartment_modern.glb`)** — `anil7x/cityterrain-3d`.
 - **Cyberpunk Industrial Refinery Tanks (`cyber_tanks.glb`)** — `ErdongChen-Andrew/threejs-miniCyberpunk`.
 
-## Lift-off Burble
-- **Overrun burble loop (`assets/audio/engine/burble_soft_loop.wav`) and DSG shift bark (`dsg_shift_bark.wav`)** — extracted from the user-supplied screen recording `2026-12-19 00-18-49.mov` (start section only; middle and end section removed). Engine drone was filtered out with a high-pass + transient gate. The loop is played on lift-off with speed-dependent level and decay; a shorter cut of it is pitch-shifted up as a DSG bark on full-throttle upshifts.
+## Aston Martin Valhalla Engine & Pop/Bang
+- **Valhalla engine bank (`assets/audio/engine/valhalla_loop_0..5.wav`) and pop/bang one-shots (`valhalla_bang_1..2.wav`)** — cut from the user-supplied recording `valhalla_sound.mov`. The six RPM bands (idle to high-rev scream) are pitch-stabilised and crossfade-looped; RPM band centres are proportional to the measured source fundamentals in `car_audio.gd`. The two exhaust bangs are used for Valhalla upshift pops and nitro backfires; fully tuned cars (engine + twin-turbo maxed) also use the shift bang bank on upshifts.
+
+## BMW M4 Shift Pops
+- BMW M4 uses the same Valhalla pop/bang one-shots as the Ferrari (`valhalla_bang_1..2.wav`), mixed at 0.78× gain so it sounds identical but noticeably quieter. (`bmw_bang_1..3.wav` remain in the assets folder as unused in-house spares.)
+
+## Lift-off Burble & Shift Burble
+- **Overrun burble loop (`assets/audio/engine/burble_soft_loop.wav`), soft shift burble (`shift_crackle_soft.wav`) and DSG shift bark (`dsg_shift_bark.wav`)** — procedurally synthesised in-house (44.1 kHz): warm modal exhaust thumps plus short band-limited pop transients, with irregular pop spacing and a seamless loop for lift-off. Replaces the earlier filtered cuts from `2026-12-19 00-18-49.mov`. Played on lift-off with speed-dependent level and decay, and on normal / high-load upshifts.
 
 ## Tire & Crash Sound Effects
 - **Tire squeal loop (`assets/audio/tires/tire_squeal_loop.wav`)** — "olenchic" (Freesound, CC0), `https://freesound.org/people/olenchic/`. Cut and crossfade-looped for seamless drift/wheelspin playback.

@@ -1,5 +1,10 @@
 ; Engine configuration file.
-; Moonlight Society — 3D Open-World Neon Streetracing (Godot 4 Forward+)
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -20,32 +25,22 @@ Society="*res://scripts/sim/society_sim.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=760
-window/size/mode=0
-window/vsync/vsync_mode=1
 window/dpi/allow_hidpi=false
 
 [physics]
 
-common/physics_ticks_per_second=60
-common/physics_interpolation=true
 3d/default_gravity=18.0
+common/physics_interpolation=true
 
 [rendering]
 
-renderer/rendering_method="forward_plus"
-scaling_3d/mode=0
-scaling_3d/scale=1.0
-anti_aliasing/quality/msaa_3d=0
-anti_aliasing/quality/screen_space_aa=0
-anti_aliasing/quality/use_taa=true
-textures/default_filters/anisotropic_filtering_level=4
-lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-lights_and_shadows/positional_shadow/atlas_size=2048
-environment/ssao/quality=2
+textures/default_filters/anisotropic_filtering_level=4
 environment/ssil/quality=1
-environment/screen_space_reflection/roughness_quality=2
-environment/volumetric_fog/volume_size=64
-environment/volumetric_fog/volume_depth=64
-occlusion_culling/use_occlusion_culling=true
+scaling_3d/mode=2
+scaling_3d/scale=0.85
 environment/defaults/default_clear_color=Color(0.02, 0.02, 0.04, 1)
+anti_aliasing/quality/use_taa=true
+occlusion_culling/use_occlusion_culling=true
+lights_and_shadows/positional_shadow/atlas_size=2048
+environment/screen_space_reflection/roughness_quality=2

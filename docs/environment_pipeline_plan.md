@@ -122,3 +122,28 @@ Offene Punkte / Entscheidungen fuer die Integration:
 3. `pine_1` wirkt im Vergleich zu den realistischen Bodentexturen stilisiert und hellgruen. Optional: Waldbaeume mit `RealisticTreeBuilder`/`tree_1` mischen oder Material tonen.
 4. Gras/Buesche (Terrain3D-Instancer) und Fels-Streuung sind noch nicht umgesetzt.
 5. Gesamtkarte (X -650..650, Z -700..2260) braucht ca. 50+ Regionen; Region-Groesse 256 und Rasterweite 2 m verwenden, um Speicher/Ladezeit zu begrenzen.
+
+## 9. Optimierung: Alt-Texturen komprimiert, 2026-12-19
+
+`assets/textures/pbr/*/*.jpg.import` (29 Dateien): `compress/mode=2` (VRAM), `mipmaps/generate=true`, `*NormalGL.jpg` zusaetzlich `compress/normal_map=1`. Terrain-Texturen (`assets/textures/terrain`, Hoehe/Rauheit im Alpha) bewusst nicht angefasst. Zurueckdrehen: `compress/mode=0` und `mipmaps/generate=false` setzen, `godot --headless --path . --import`.
+
+Messung ohne `--pbr` (3 Laeufe): 55.7 / 52.7 / 55.1 FPS (vorher ca. 53 im Schnitt), Texturspeicher 631 MB (zwei Laeufe) statt ca. 1330-1480 MB, VRAM 1133 MB statt ca. 1965-2190 MB. Achtung: In diesen Laeufen war auch die Primitive-Zahl niedriger (2.2 Mio statt 3.7 Mio), die Welt ist nicht deterministisch; FPS-Gewinn ist daher innerhalb der Messstreuung, der Speichergewinn ist eindeutig.
+
+## 10. Performance: Baumschatten-Reichweite + 3D-Skalierung, 2026-12-19
+
+- `terrain_vegetation.gd`: Baum-MultiMeshes werfen nur noch Schatten, wenn die Zelle naeher als `SHADOW_RANGE` (150 m, plus halbe Zellbreite, 15 m Hysterese) an der Kamera ist; Pruefung im bestehenden 0.4-s-Takt. Kosten gering, Bild praktisch unveraendert (Sonnen-Schattenkaskaden reichen ohnehin nur bis 195 m).
+- `project.godot`: `scaling_3d/mode=2` (FSR 2; auf macOS MetalFX Temporal, TAA wird dabei intern abgeschaltet), `scaling_3d/scale=0.85`. Messung bei eingefrorener Kamera/Zeit (`_werkzeuge/bench_fsr.gd`): nativ 44-45 FPS, FSR 85 % 52 FPS (+17 %), FSR 67 % 57.6 FPS (+30 %). Standbild-Vergleich in `_werkzeuge/preview/fsr/vgl_crop.jpg` (nativ / FSR2 85 / FSR1 85 / FSR2 67): kaum Unterschied. Bewegungs-Artefakte (Ghosting) im Standbild nicht beurteilbar, im Spiel pruefen.
+- Zurueck auf nativ: `scaling_3d/mode=0`, `scaling_3d/scale=1.0` in `project.godot`.
+- Messwerkzeuge: `_werkzeuge/bench_world.gd`, `bench_toggles.gd`, `bench_trees.gd`, `bench_fsr.gd`, `dump_scene_stats.gd`, `dump_multimeshes.gd`.
+
+## 8. Stand: Landschafts-Ring im echten Spiel (Bake-Pipeline)
+
+- `_werkzeuge/bake_terrain.gd` backt offline nach `res://terrain_data/`: Terrain3D-Regionen (28), `height.bin`, `trees.bin`
+  (~17.8k Baeume), `rocks.bin` (~6.6k Felsen), `tracks.json` (7 Feldwege, 400-650 m, max. 10 % Steigung, Stichwege bis 16 %)
+  und `flora_mask.bin` (4-m-Raster, R = Wiesen-Eignung, G = Waldanteil). Aufruf siehe Kopfkommentar im Skript.
+- Laufzeit: `TerrainRing` (Terrain3D), `TerrainVegetation` (Baeume/Felsen als MultiMesh je 96-m-Zelle, Kollision nur nahe der Kamera,
+  hoechstens ein neuer Kollisionskoerper pro Frame), `TerrainFlora` (Gras, Blumen, Buesche; 32-m-Zellen rund um die Kamera,
+  deterministisch aus der Zellkoordinate, Shader `shaders/flora.gdshader` mit Windwiegen, kein Schattenwurf).
+- Ausschalten: `--no-terrain` oder `MS_NO_TERRAIN=1` (alte flache Welt mit generierten Bergen bleibt unveraendert).
+- Messung auf einem Feldweg (`_werkzeuge/terrain_ingame_check.gd`): ca. 57.7 FPS mit Ring und Flora (38 Zellen, ~33k Instanzen)
+  gegenueber 60 FPS ohne Ring (vsync-begrenzt); Kollision stimmt bis auf 3 cm.

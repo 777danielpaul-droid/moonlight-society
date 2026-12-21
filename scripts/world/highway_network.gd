@@ -615,12 +615,13 @@ static func _build_single_tunnel(path: PackedVector3Array, is_arch: bool, title:
 		rib_idx += 1
 		d += 20.0
 
-	# Tunnel-Akustik (Hall-Reverb fuer Supersportwagen-Auspuffsound!)
+	# Tunnel-Akustik (gleicher dezenter Hall wie im 220m City-Tunnel)
 	_city.reverb_zones.append({
 		"name": title,
-		"aabb": AABB(min_p, max_p - min_p),
-		"room_size": 0.85,
-		"wet": 0.42,
+		"aabb": AABB(Vector3(min_p.x, -1.0, min_p.z), Vector3(max_p.x - min_p.x, h_crown + 2.0, max_p.z - min_p.z)),
+		"wet": 0.36,
+		"room_size": 0.78,
+		"damping": 0.24,
 	})
 
 	# Monumentale, futuristische Tunnel-Portale an Ein- und Ausfahrt
@@ -1182,17 +1183,13 @@ static func _roundabout(c: Vector3, ro: float, ri: float, on_existing: bool, nm:
 	var col := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = ri - 0.2
-	cyl.height = 1.4
+	cyl.height = 0.55
 	col.shape = cyl
-	col.position = c + Vector3(0.0, 0.7, 0.0)
+	col.position = c + Vector3(0.0, 0.275, 0.0)
 	_body.add_child(col)
 
-	var pole := MaterialLibrary.get_dark_steel_material()
-	var mast := MeshBatcher.new()
-	mast.add_box(pole, Transform3D(Basis.IDENTITY, Vector3(0.0, 6.5, 0.0)), Vector3(0.58, 13.0, 0.58))
-	mast.add_box(_mat_cyan, Transform3D(Basis.IDENTITY, Vector3(0.0, 12.6, 0.0)), Vector3(3.2, 0.38, 3.2))
-	mast.add_box(_mat_violet, Transform3D(Basis.IDENTITY, Vector3(0.0, 9.8, 0.0)), Vector3(2.2, 0.32, 2.2))
-	mast.commit_to_node(island, "NeonMast", false, 620.0)
+	StatuePlacer.place(island, StatuePlacer.next_model(), Vector3(0.0, 0.55, 0.0), 0.0, false)
+	StatuePlacer.add_island_ring(island, Vector3(0.0, 0.45, 0.0), ri - 0.5)
 
 	var ring_pts := _circle_pts(c, (ro + ri) * 0.5, 16)
 	_register(ring_pts, ro - ri + 2.0, true, 1, ro + 12.0, ro + 18.0, nm)
@@ -1504,3 +1501,48 @@ static func _commit() -> void:
 	_add_collision(_grass.faces, "BoeschungKollision")
 	_deco.commit_to_node(_root, "AutobahnNeonDeko", false, 1150.0)
 	_backdrop.commit_to_node(_root, "AutobahnMetropolKulisse", false, 1450.0)
+
+# ---------------------------------------------------------------------------
+# NPC-Verkehr: geschlossene Fahrspur-Schleifen auf der A1
+# ---------------------------------------------------------------------------
+## Liefert eine geschlossene Spur als Polylinie (ca. 6 m Punktabstand):
+## Innenfahrbahn in Hauptrichtung -> Kehre West -> Aussenfahrbahn zurueck -> Kehre Ost -> Anfang.
+## lane_rel = Abstand der Spur zur Fahrbahnmitte in Fahrtrichtung nach rechts (+) bzw. links (-).
+## Spuren der Fahrbahn: +5.375 (rechts, langsam), +1.625, -2.125, -5.875 (links, schnell).
+static func get_traffic_loop(lane_rel: float) -> PackedVector3Array:
+	var main := RoadKit.catmull(RING_CTRL, 6.0)
+	var inner := RoadKit.offset(main, OFFSET + lane_rel)
+	var outer_fwd := RoadKit.offset(main, -(OFFSET + lane_rel))
+	var outer := PackedVector3Array()
+	for i in range(outer_fwd.size() - 1, -1, -1):
+		outer.append(outer_fwd[i])
+	var na := inner.size()
+	var nb := outer.size()
+	var hw := _traffic_hairpin(inner[na - 3], inner[na - 1], R_NW_CENTER, lane_rel, outer[0], outer[2])
+	var he := _traffic_hairpin(outer[nb - 3], outer[nb - 1], R_N_CENTER, lane_rel, inner[0], inner[2])
+	var out := PackedVector3Array()
+	for i in range(3, na - 3):
+		out.append(inner[i])
+	for p in hw:
+		out.append(p)
+	for i in range(3, nb - 3):
+		out.append(outer[i])
+	for p in he:
+		out.append(p)
+	return out
+
+
+static func _traffic_hairpin(a0: Vector3, a1: Vector3, c: Vector3, lane_rel: float, b0: Vector3, b1: Vector3) -> PackedVector3Array:
+	# Linkskehre ueber das Nordende: Ost-Seite -> Nordspitze -> West-Seite (rechte Spur liegt aussen!)
+	var rel: Array[Vector3] = [Vector3(42.0, 0.0, -4.0), Vector3(40.0, 0.0, -38.0), Vector3(0.0, 0.0, -56.0), Vector3(-40.0, 0.0, -38.0), Vector3(-42.0, 0.0, -4.0)]
+	var h := Vector3(c.x, 0.0, c.z - 22.0)
+	var ctrl: Array[Vector3] = [a0, a1]
+	for r in rel:
+		var p := c + r
+		var dir := p - h
+		dir.y = 0.0
+		dir = dir.normalized() if dir.length_squared() > 0.0001 else Vector3.FORWARD
+		ctrl.append(p + dir * lane_rel * 0.8)
+	ctrl.append(b0)
+	ctrl.append(b1)
+	return RoadKit.catmull(ctrl, 4.0)

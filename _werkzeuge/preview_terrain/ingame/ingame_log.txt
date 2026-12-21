@@ -1,4 +1,4 @@
-Ring eingeschaltet: true, Daten vorhanden: true, Weltaufbau: 6870 ms
+Ring eingeschaltet: true, Daten vorhanden: true, Weltaufbau: 7680 ms
 LandschaftsRing im Baum: true
 Terrain3D: Regionen=28, Kamera gesetzt=true, Kollisionsziel gesetzt=true
 Alte generierte Berge vorhanden: false (erwartet: false)
@@ -13,4 +13,5 @@ Kollision (-300, 150): Treffer y=0.05, Terrain 0.00, Abweichung 0.05 m, Objekt '
 Kollision (-560, 300): Treffer y=17.40, Terrain 17.43, Abweichung -0.03 m, Objekt 'Terrain3D'
 Kollision (-760, 0): Treffer y=64.54, Terrain 64.57, Abweichung -0.03 m, Objekt 'Terrain3D'
 Kollision (600, 500): Treffer y=4.04, Terrain 4.07, Abweichung -0.03 m, Objekt 'Terrain3D'
-Frametime: avg 17.69 ms (56.5 FPS), p99 18.34 ms | Draw-Calls 1386, Primitive 3042196, VRAM 1933 MB, Texturen 1403 MB
+Frametime: avg 20.93 ms (47.8 FPS), p99 21.65 ms | Draw-Calls 453, Primitive 4301104, VRAM 2542 MB, Texturen 1875 MB
+Flora: 38 Zellen, 33222 Instanzen

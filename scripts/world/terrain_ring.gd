@@ -15,6 +15,7 @@ const READY_FILE := DATA_DIR + "/ready.txt"
 const HEIGHT_FILE := DATA_DIR + "/height.bin"
 const TREES_FILE := DATA_DIR + "/trees.bin"
 const ROCKS_FILE := DATA_DIR + "/rocks.bin"
+const FLORA_FILE := DATA_DIR + "/flora_mask.bin"
 const TEX := "res://assets/textures/terrain/"
 
 # Raster der gebackenen Hoehendatei (muss zu bake_terrain.gd passen)
@@ -93,9 +94,13 @@ static func build(city: Node3D) -> void:
 	terrain.name = "Terrain3D"
 	terrain.vertex_spacing = STEP
 	terrain.free_editor_textures = false
+	terrain.data_directory = DATA_DIR   # vor dem Einhaengen setzen, damit die Regionen geladen werden
 	root.add_child(terrain, true)
 
 	var assets: Terrain3DAssets = terrain.assets
+	if assets == null:
+		push_warning("TerrainRing: Terrain3D hat keine Assets - Landschaft wird nicht texturiert")
+		return
 	# Name, UV-Skalierung, Rauheit, Toenung. Die CC0-Texturen sind herbstlich hell (Gras ~151/131/89,
 	# Fels rotbraun); die Stadtwiese (terrain_photoreal.gdshader) ist dunkles Gruen. Die Toenung
 	# gleicht das an, damit am Rand der alten Bodenplatte keine harte Farbkante entsteht.
@@ -118,12 +123,18 @@ static func build(city: Node3D) -> void:
 	# Kollision erst einschalten, wenn die Kamera als Ziel feststeht (attach_camera). Beim Laden ohne
 	# Ziel baut Terrain3D Kollisionsformen um den Ursprung und liest dabei ausserhalb der Regionen.
 	terrain.collision_mode = 0   # DISABLED
-	terrain.data_directory = DATA_DIR
+	print("TerrainRing: Terrain3D eingehaengt, %d Texturen" % assets.get_texture_count())
 
 	var veg := TerrainVegetation.new()
 	veg.name = "Vegetation"
 	root.add_child(veg)
 	veg.load_from_files(TREES_FILE, ROCKS_FILE)
+
+	var flora := TerrainFlora.new()
+	flora.name = "Flora"
+	root.add_child(flora)
+	if not flora.load_mask(FLORA_FILE):
+		flora.queue_free()   # alte Bake-Daten ohne Maske: einfach ohne Gras/Blumen
 
 
 ## Muss aufgerufen werden, sobald die Spielkamera existiert: LOD-Clipmap und Kollision folgen ihr.

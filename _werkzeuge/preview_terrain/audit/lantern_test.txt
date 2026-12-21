@@ -1,0 +1,22 @@
+Laternen gesamt: 75
+Laternen mit freier Anfahrt: [73, 71]
+--- Test 1: Laterne #73 bei (5.5, -30.3), Anfahrt mit 14 m/s (50 km/h)
+   f015 Auto 14.0 m/s bei (5.0,-24.6) | Laterne Neigung 0, Pos (5.5,0.0,-30.3), v=0.0, frozen=true
+   f030 Auto 13.8 m/s bei (5.3,-28.0) | Laterne Neigung 26, Pos (5.5,0.1,-30.5), v=4.9, frozen=false
+   f045 Auto 12.2 m/s bei (5.6,-31.3) | Laterne Neigung 85, Pos (5.6,0.2,-30.9), v=2.5, frozen=false
+   f060 Auto 14.0 m/s bei (5.9,-34.4) | Laterne Neigung 88, Pos (5.3,0.2,-31.2), v=0.1, frozen=false
+   f075 Auto 14.0 m/s bei (6.2,-37.8) | Laterne Neigung 90, Pos (5.3,0.2,-31.2), v=0.0, frozen=false
+   f090 Auto 13.9 m/s bei (6.5,-39.6) | Laterne Neigung 90, Pos (5.3,0.2,-31.2), v=0.0, frozen=false
+   f105 Auto 0.0 m/s bei (6.5,-39.5) | Laterne Neigung 90, Pos (5.3,0.2,-31.2), v=0.0, frozen=false
+   f120 Auto 0.0 m/s bei (6.5,-39.5) | Laterne Neigung 90, Pos (5.3,0.2,-31.2), v=0.0, frozen=false
+Ergebnis: umgefallen=true, Neigung 90 Grad, verschoben 0.93 m, Autotempo danach 0.0 m/s
+--- Test 2: Laterne #71 bei (-30.3, -5.5), Anfahrt mit 4 m/s (14 km/h)
+   f015 Auto 4.0 m/s bei (-22.4,-3.7) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f030 Auto 4.0 m/s bei (-23.4,-3.9) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f045 Auto 4.0 m/s bei (-24.3,-4.2) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f060 Auto 4.0 m/s bei (-25.3,-4.4) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f075 Auto 4.0 m/s bei (-26.2,-4.6) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f090 Auto 3.9 m/s bei (-27.2,-4.8) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f105 Auto 2.7 m/s bei (-28.0,-5.0) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+   f120 Auto 0.0 m/s bei (-28.0,-5.0) | Laterne Neigung 0, Pos (-30.3,0.0,-5.5), v=0.0, frozen=true
+Ergebnis: umgefallen=false, Neigung 0 Grad, verschoben 0.00 m, Autotempo danach 0.0 m/s

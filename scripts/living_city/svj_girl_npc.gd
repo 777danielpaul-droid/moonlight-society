@@ -118,6 +118,7 @@ func set_suspended(paused: bool) -> void:
 func _build_car() -> void:
 	_car = AnimatableBody3D.new()
 	_car.name = "SvjGirlCar"
+	_car.add_to_group("vehicle")
 	add_child(_car)
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()

@@ -14,8 +14,8 @@ const SPAWN_DIST := 115.0
 const DESPAWN_DIST := 142.0
 const MIN_DRIVE_DIST := 60.0      # naeher als das: zu Fuss
 const FAR_WALK_DIST := 250.0      # ohne Strassen weiter als das: unsichtbar reisen
-const HOLD_MIN := 70.0            # so lange bleibt eine Gruppe mindestens an einem Ort (Sekunden)
-const HOLD_MAX := 150.0
+const HOLD_MIN := 45.0            # so lange bleibt eine Gruppe mindestens an einem Ort (Sekunden)
+const HOLD_MAX := 110.0
 const ACCEL := 3.6
 const BRAKE := 6.0
 const MINGLE_DIST := 34.0
@@ -173,6 +173,7 @@ func _tick_group(g: Dictionary, dt: float, do_eval: bool) -> void:
 				g["arrived_t"] = _time
 				g["hold"] = _new_hold()
 			_tick_talk(g, dt)
+			_tick_stroll(g, dt)
 			if do_eval:
 				_refresh_schedules(g, _desired(g))
 				_check_mingle_end(g)
@@ -275,8 +276,10 @@ func _debug_tick(dt: float) -> void:
 		_dbg_cam.look_at(_dbg_cam_target)
 		if OS.get_environment("GL_CAM_FOLLOW") == "1":
 			var ccs := OS.get_environment("GL_CAM").split(",")
-			_dbg_cam_target = _rep_pos(groups[0])
-			_dbg_cam.global_position = _rep_pos(groups[0]) + Vector3(float(ccs[0]), float(ccs[1]), float(ccs[2]))
+			var gsel := OS.get_environment("GL_CAM_GROUP")
+			var fg: Dictionary = groups[clampi(int(gsel) if gsel != "" else 0, 0, groups.size() - 1)]
+			_dbg_cam_target = _rep_pos(fg) + Vector3(0.0, 0.9, 0.0)
+			_dbg_cam.global_position = _rep_pos(fg) + Vector3(float(ccs[0]), float(ccs[1]), float(ccs[2]))
 	if not _shot_times.is_empty() and _time >= float(_shot_times[0]):
 		_shot_times.pop_front()
 		var img := get_viewport().get_texture().get_image()
@@ -317,13 +320,43 @@ func _set_place(g: Dictionary, info: Dictionary) -> void:
 	g["place_id"] = info["place_id"]
 	g["place_label"] = info["label"]
 	g["anchor"] = info["pos"]
+	g["home"] = info["pos"]
 	g["indoors"] = info["indoors"]
+	g["stroll_t"] = _rng.randf_range(15.0, 35.0)
+	_set_spots(g, info["pos"])
+
+
+## Stehkreis der Gruppe um "center" neu berechnen.
+func _set_spots(g: Dictionary, center: Vector3) -> void:
 	var members: Array = _active_members(g)
-	var spots := NPCGroups.ring_spots(info["pos"], members.size(), NPCGroups.ring_radius(members.size(), bool(info["indoors"])), float(int(g["idx"])) * 0.7)
+	var spots := NPCGroups.ring_spots(center, members.size(), NPCGroups.ring_radius(members.size(), bool(g["indoors"])), float(int(g["idx"])) * 0.7)
 	var sp := {}
 	for i in members.size():
 		sp[members[i]] = spots[i]
 	g["spots"] = sp
+
+
+## Kleiner gemeinsamer Spaziergang im Freien: die Gruppe verlagert ihren Kreis ein paar Meter und geht geschlossen hin.
+func _tick_stroll(g: Dictionary, dt: float) -> void:
+	if bool(g["indoors"]) or not (g["mingle"] as Dictionary).is_empty() or str(g["phase"]) != "stay":
+		return
+	g["stroll_t"] = float(g.get("stroll_t", 20.0)) - dt
+	if float(g["stroll_t"]) > 0.0:
+		return
+	g["stroll_t"] = _rng.randf_range(18.0, 40.0)
+	var home: Vector3 = g["home"]
+	var cur: Vector3 = g["anchor"]
+	var a := _rng.randf() * TAU
+	var target := home + Vector3(cos(a), 0.0, sin(a)) * _rng.randf_range(0.0, 10.0)
+	if Vector2(cur.x - target.x, cur.z - target.z).length() < 3.0:
+		target = home
+	g["anchor"] = target
+	_set_spots(g, target)
+	for id in g["members"]:
+		var m: Dictionary = g["mem"][id]
+		if str(m["mode"]) != "gone" and not bool(m["detached"]):
+			m["target"] = _spot_of(g, id)
+			m["mode"] = "walk"
 
 
 func _active_members(g: Dictionary) -> Array:
@@ -739,11 +772,10 @@ func _try_mingles() -> void:
 				continue
 			if _time - float(a["arrived_t"]) < 8.0 or _time - float(b["arrived_t"]) < 8.0:
 				continue
-			if str(a["place_id"]) != str(b["place_id"]):
-				continue
 			var pa: Vector3 = a["anchor"]
 			var pb: Vector3 = b["anchor"]
-			if Vector2(pa.x - pb.x, pa.z - pb.z).length() > MINGLE_DIST:
+			var close := Vector2(pa.x - pb.x, pa.z - pb.z).length()
+			if close > MINGLE_DIST or (str(a["place_id"]) != str(b["place_id"]) and close > 22.0):
 				continue
 			var chance := 1.0 if OS.get_environment("GL_MINGLE_NOW") == "1" else MINGLE_CHANCE
 			if _rng.randf() < chance:
@@ -924,7 +956,7 @@ func _apply_actors(g: Dictionary, dt: float, focus: Vector3) -> void:
 		act.ctrl_active = true
 		if mode == "seated":
 			var car: Dictionary = (g["cars"] as Array)[int(m["car"])]
-			var local := Transform3D(Basis(Vector3.UP, PI), GroupCar.seat_local(int(m["seat"]) > 0, _height_of(id)))
+			var local := Transform3D(Basis(Vector3.UP, PI), GroupCar.seat_local(int(m["seat"]) > 0, _height_of(id), str(car["car"])))
 			var xf: Transform3D
 			var node := car["node"] as GroupCar
 			if node != null and is_instance_valid(node):
@@ -936,6 +968,10 @@ func _apply_actors(g: Dictionary, dt: float, focus: Vector3) -> void:
 			act.ctrl_pose = VrmRig.POSE_DRIVE if int(m["seat"]) == 0 else VrmRig.POSE_SIT
 			act.set_body_enabled(false)
 			act.set_tag_visible(false)
+			continue
+		if act.is_knocked():
+			# Vom Auto angefahren: Position gehoert der Knockdown-Physik; die Gruppe uebernimmt sie, wo er landet.
+			m["pos"] = act.global_position
 			continue
 		act.set_body_enabled(true)
 		act.set_tag_visible(true)
@@ -961,3 +997,18 @@ func _apply_actors(g: Dictionary, dt: float, focus: Vector3) -> void:
 				act.ctrl_pose = VrmRig.POSE_TALK if speaker == id else VrmRig.POSE_IDLE
 			m["yaw"] = want_yaw
 		act.rotation.y = lerp_angle(act.rotation.y, want_yaw, 1.0 - exp(-8.0 * dt))
+
+
+func _exit_tree() -> void:
+	for g in groups:
+		for car in (g["cars"] as Array):
+			var node := car["node"] as GroupCar
+			if node != null and is_instance_valid(node):
+				node.queue_free()
+			car["node"] = null
+		for id in g["members"]:
+			var e: Dictionary = _entries[id]
+			var act := e["actor"] as LivingNPCActor
+			if act != null and is_instance_valid(act):
+				act.queue_free()
+			e["actor"] = null

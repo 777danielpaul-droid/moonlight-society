@@ -1,0 +1,22 @@
+=== AUTO-Praxistest (V-Sync 1, Nachtszene 22:00, Fenster im Vordergrund: true) ===
+Zeit | Stufe | Aufloesung | FPS (Mittel) | schlechtester Frame | GPU ms
+  10 s | medium | 0.85 |  38.5 |  130.8 ms |  27.1
+  20 s | medium | 0.85 |  42.0 |   28.2 ms |  21.4
+  30 s | medium | 0.80 |  42.3 |   26.5 ms |  21.2
+  40 s | medium | 0.75 |  42.9 |  132.0 ms |  20.6
+  50 s | medium | 0.70 |  44.8 |   75.5 ms |  25.8
+  60 s | medium | 0.70 |  38.1 |   36.2 ms |  22.6
+  70 s | medium | 0.70 |  39.8 |   30.4 ms |  22.8
+  80 s | medium | 0.70 |  40.8 |   39.2 ms |  32.6
+  90 s | medium | 0.70 |  36.2 |   48.3 ms |  22.5
+ 100 s | medium | 0.70 |  51.1 |   23.6 ms |  18.9
+ 110 s | medium | 0.70 |  49.0 |   24.8 ms |  19.9
+ 120 s | medium | 0.70 |  48.0 |  134.4 ms |  19.8
+ 130 s | medium | 0.70 |  51.0 |   22.4 ms |  22.0
+ 140 s | medium | 0.70 |  47.2 |   24.1 ms |  21.7
+ 150 s | medium | 0.70 |  49.5 |   24.1 ms |  17.7
+ 160 s | medium | 0.70 |  52.9 |   37.0 ms |  20.0
+ 170 s | medium | 0.70 |  47.1 |   25.7 ms |  21.3
+
+FPS vorher (22-42 s, AUTO hat noch kaum geregelt): 43.0 | nachher (letzte 40 s): 49.2
+Aufloesungswechsel: 3, schlechtester Frame direkt danach: 26 ms

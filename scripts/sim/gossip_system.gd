@@ -34,10 +34,12 @@ const KINDS: Dictionary = {
 	"protect": {"label": "beschuetzt", "points": 30.0, "tell": 0.9},
 	"favor": {"label": "Gefallen getan", "points": 18.0, "tell": 0.7},
 	"mediate": {"label": "Streit geschlichtet", "points": 14.0, "tell": 0.6},
+	"insult": {"label": "beschimpft", "points": -9.0, "tell": 0.7},
+	"compliment": {"label": "freundlich gegruesst", "points": 8.0, "tell": 0.5},
 }
 
 const MAX_HOPS := 4             # Ein Geruecht mit 4 Stationen wird nicht weitererzaehlt (Reichweite).
-const RUMOR_TTL := 7 * 1440     # Nach 7 Tagen redet niemand mehr aktiv darueber (Minuten).
+const RUMOR_TTL := 5 * 1440     # Nach 5 Tagen redet niemand mehr aktiv darueber (Minuten).
 const INCIDENT_KEEP := 14 * 1440
 const SHARE_COOLDOWN := 720     # Derselbe Erzaehler wiederholt sich fuer denselben Zuhoerer fruehestens nach 12 h.
 const TELL_MIN_CRED := 0.30     # Was man selbst kaum glaubt, erzaehlt man nicht weiter ...
@@ -52,9 +54,15 @@ const MAX_MEMORIES := 24
 const MAX_INCIDENTS := 80
 const MAX_LOG := 60
 const SAVED_LOG := 40
-const TALK_BASE := 0.55
-const TALK_COOLDOWN_MIN := 20
-const TALK_COOLDOWN_MAX := 55
+const TALK_BASE := 0.35
+const TALK_COOLDOWN_MIN := 30
+const TALK_COOLDOWN_MAX := 90
+const HEARSAY_IMPACT := 0.8      # Wirkung von Hoerensagen relativ zu selbst Erlebtem
+const HOP_PENALTY := 0.15        # Je Station sinkt die Lust, es weiterzuerzaehlen
+const FOREIGN_DISTRICT := 0.5    # Ereignisse aus einem anderen Stadtviertel interessieren weniger
+const UNRELATED_LISTENER := 0.55 # Wen das Opfer nichts angeht, dem wird es seltener erzaehlt
+const MAX_TELLS_FIRST_HAND := 4  # Gespraechsmuedigkeit: Selbsterlebtes erzaehlt man hoechstens 4 Leuten ...
+const MAX_TELLS_HEARSAY := 2     # ... Gehoertes nur noch 2 Leuten
 
 const STAGE_INFO: Dictionary = {
 	"admiring": {"label": "Bewundernd", "rank": -2},
@@ -132,6 +140,18 @@ const LINES: Dictionary = {
 		"heard": "Hast du gehoert? {nom} soll {when} einen Streit geschlichtet haben.",
 		"heard_w": "{origin} hat erlebt, wie {nom} {when} einen Streit geschlichtet hat.",
 	},
+	"insult": {
+		"victim": "{nom} hat mich {when} angepoebelt. So ein Ruepel.",
+		"witness": "{when} hat {nom} {victim} angepoebelt. Das war voellig daneben.",
+		"heard": "{victim} wurde {when} von {dat} beschimpft.",
+		"heard_w": "{origin} hat gesehen, wie {nom} {victim} {when} beschimpft hat.",
+	},
+	"compliment": {
+		"victim": "{nom} war {when} richtig nett zu mir. Gibt's also doch noch.",
+		"witness": "{when} war {nom} richtig freundlich zu {victim}.",
+		"heard": "{victim} wurde {when} von {dat} freundlich gegruesst. Soll ein Netter sein.",
+		"heard_w": "{origin} hat gesehen, wie {nom} {victim} {when} freundlich gegruesst hat.",
+	},
 }
 
 ## Begruendung gegenueber dem Spieler (zweite Person) - fuer Dialoge, damit Ablehnung nachvollziehbar bleibt.
@@ -185,6 +205,16 @@ const REASONS: Dictionary = {
 		"victim": "Du hast {when} einen Streit zwischen uns geschlichtet.",
 		"witness": "Ich hab gesehen, wie du {when} einen Streit geschlichtet hast.",
 		"heard": "Man erzaehlt sich, du hast {when} einen Streit geschlichtet.",
+	},
+	"insult": {
+		"victim": "Du hast mich {when} beschimpft!",
+		"witness": "Ich hab gesehen, wie du {victim} {when} angepoebelt hast.",
+		"heard": "Man erzaehlt sich, du poebelst Leute an.",
+	},
+	"compliment": {
+		"victim": "Du warst {when} nett zu mir.",
+		"witness": "Ich hab gesehen, wie du {victim} {when} freundlich gegruesst hast.",
+		"heard": "Man erzaehlt sich, du bist freundlich zu den Leuten.",
 	},
 }
 
@@ -321,10 +351,10 @@ func reaction_weight(holder: String, victim: String) -> float:
 	if victim == "":
 		return 1.0
 	if victim == holder:
-		return 1.25
+		return 1.5
 	var c := closeness(holder, victim)
 	if c > 0.0:
-		return 1.0 + 0.7 * c
+		return 1.0 + 0.6 * c
 	if c < 0.0:
 		return 1.0 + 0.8 * c
 	return 1.0
@@ -354,6 +384,8 @@ func memory_effect(npc_id: String, m: Dictionary, now: int) -> float:
 		return 0.0
 	var pts := float(kind["points"]) * (0.35 + 0.65 * float(m["severity"]))
 	pts *= reaction_weight(npc_id, str(m["victim"]))
+	if str(m["source"]) == "heard":
+		pts *= HEARSAY_IMPACT  # Geschichten beeindrucken weniger als eigenes Erleben
 	return pts * belief_factor(float(m["credibility"])) * decay_factor(m, now)
 
 
@@ -809,7 +841,7 @@ func _share(teller: String, listener: String, place: String, stamp: int) -> void
 		if told >= limit:
 			break
 		var m2: Dictionary = c["m"]
-		if rng.randf() >= _tell_probability(teller, m2, complainer):
+		if rng.randf() >= _tell_probability(teller, listener, m2, complainer):
 			continue
 		_tell(teller, listener, m2, place, stamp)
 		told += 1
@@ -831,7 +863,11 @@ func _can_tell(teller: String, listener: String, m: Dictionary, now: int) -> boo
 	var inc: Dictionary = incidents.get(str(m["incident"]), {})
 	if not inc.is_empty() and (inc["witnesses"] as Array).has(listener):
 		return false
-	var last: int = int((m["shared"] as Dictionary).get(listener, -1000000))
+	var shared: Dictionary = m["shared"]
+	var limit := MAX_TELLS_FIRST_HAND if first_hand else MAX_TELLS_HEARSAY
+	if shared.size() >= limit and not shared.has(listener):
+		return false
+	var last: int = int(shared.get(listener, -1000000))
 	return now - last >= SHARE_COOLDOWN
 
 
@@ -847,7 +883,7 @@ func _interest(teller: String, m: Dictionary, now: int) -> float:
 	return v
 
 
-func _tell_probability(teller: String, m: Dictionary, complainer: bool) -> float:
+func _tell_probability(teller: String, listener: String, m: Dictionary, complainer: bool) -> float:
 	var kind: Dictionary = KINDS.get(str(m["kind"]), {})
 	var p := 0.30 + 0.45 * _trait(teller, "sociability")
 	if str(m["source"]) == "victim":
@@ -855,13 +891,19 @@ func _tell_probability(teller: String, m: Dictionary, complainer: bool) -> float
 	var victim := str(m["victim"])
 	if victim != "" and victim != teller:
 		p += 0.15 * maxf(closeness(teller, victim), 0.0)
-	p -= 0.10 * float(m["hops"])
+	p -= HOP_PENALTY * float(m["hops"])
 	p *= 0.5 + 0.5 * float(kind.get("tell", 0.8))
 	var neg := float(m["valence"]) < 0.0
 	p *= 1.2 if neg else 0.9  # Negatives spricht sich schneller herum als Positives
 	if complainer and neg:
 		p += 0.2
-	return clampf(p, 0.05, 0.95)
+	# Relevanz: Freunde des Opfers erfahren es zuerst, Unbeteiligten wird es seltener erzaehlt.
+	if victim != "" and victim != listener:
+		p *= UNRELATED_LISTENER + (1.0 - UNRELATED_LISTENER) * clampf(closeness(listener, victim) * 2.0, 0.0, 1.0)
+	# Reichweite: Was in einem anderen Stadtviertel passiert ist, wird dort nur selten weitererzaehlt.
+	if district_of_place(str(m["place"])) != district_of_npc(listener):
+		p *= FOREIGN_DISTRICT
+	return clampf(p, 0.03, 0.95)
 
 
 ## Erzaehlt teller dem listener von Erinnerung m (ohne Zufallsentscheidung, die liegt in _share).
@@ -891,8 +933,6 @@ func _tell(teller: String, listener: String, m: Dictionary, place: String, stamp
 			existing["severity"] = clampf(lerpf(float(existing["severity"]), sev, 0.3), 0.05, 1.0)
 			if not tellers.has(teller):
 				tellers.append(teller)
-			if int(m["hops"]) + 1 < int(existing["hops"]):
-				existing["hops"] = int(m["hops"]) + 1
 	var final_cred := cred if entry.is_empty() else float(entry["credibility"])
 	var accepted := belief_factor(final_cred) > 0.0
 	if not inc.is_empty():

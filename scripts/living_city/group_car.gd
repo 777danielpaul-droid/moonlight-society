@@ -18,6 +18,7 @@ var _wheel_offsets: Array[float] = [0.0, 0.0, 0.0, 0.0]
 
 
 func setup(p_car_id: String, p_paint: String) -> void:
+	add_to_group("vehicle")   # NPCs erkennen so herannahende Fahrzeuge (NPCKnockdown)
 	car_id = p_car_id
 	paint = p_paint
 	name = "GroupCar_" + p_car_id
@@ -47,13 +48,19 @@ func chassis() -> Node3D:
 	return self
 
 
+## Sitzabstand von der Mitte je Auto (schmale Autos naeher an die Mitte, sonst ragen Arme durch die Tueren).
+const SEAT_X := {"peugeot_106_rallye": 0.26, "bmw_m4_redeyes": 0.31}
+const SEAT_DY := {"peugeot_106_rallye": -0.04}
+
+
 ## Position der Figur (Fuesse) im Auto, chassis-lokal. "height" = Koerpergroesse der Figur.
-static func seat_local(passenger: bool, height: float) -> Vector3:
+static func seat_local(passenger: bool, height: float, p_car_id: String = "") -> Vector3:
 	var k := height / EYE_REF_HEIGHT
 	var eye := SEAT_EYE_LOCAL
+	eye.x = -float(SEAT_X.get(p_car_id, 0.33))
 	if passenger:
 		eye.x = -eye.x
-	return Vector3(eye.x, eye.y - DRIVE_EYE_MODEL.y * k, eye.z + DRIVE_EYE_MODEL.z * k)
+	return Vector3(eye.x, eye.y - DRIVE_EYE_MODEL.y * k + float(SEAT_DY.get(p_car_id, 0.0)), eye.z + DRIVE_EYE_MODEL.z * k)
 
 
 ## Wo man neben dem Auto steht (chassis-lokal): Fahrertuer links, Beifahrertuer rechts.

@@ -55,8 +55,12 @@ var _sv_active: bool = false
 var _sv_ids: Array = []
 var _sv_cursor: int = 0
 var _sv_parts: PackedStringArray = PackedStringArray()
+var _sv_file: FileAccess = null
+var _sv_first: bool = true
+var _sv_phase: int = 0 # 0 = Buerger, 1 = Beziehungsgraph
 var _sv_head: Dictionary = {}
 var _sv_log: String = "[]"
+var _sv_social: String = ""
 
 
 func _init() -> void:
@@ -109,6 +113,41 @@ func register_citizens(citizen_defs: Array) -> void:
 			minds[id] = NPCMind.from_saved(def, _saved_minds[id])
 		else:
 			minds[id] = NPCMind.from_def(def)
+	_seed_relationships()
+
+
+## Startbeziehungen aus den Definitionen (friends-Listen) und NPCDatabase.get_social_ties().
+## Fuegt nur fehlende Kanten hinzu: gespeicherte oder gewachsene Beziehungen bleiben unberuehrt.
+func _seed_relationships() -> void:
+	var stamp := maxi(last_stamp, 0)
+	for id in defs:
+		var d: Dictionary = defs[id]
+		for f in (d.get("friends", []) as Array):
+			var fid := str(f)
+			if defs.has(fid):
+				_seed_edge(str(id), fid, {"kind": "friend", "fam": 0.85, "aff": 0.75, "trust": 0.8}, stamp)
+				_seed_edge(fid, str(id), {"kind": "friend", "fam": 0.85, "aff": 0.75, "trust": 0.8}, stamp)
+	for tie in NPCDatabase.get_social_ties():
+		var a := str(tie["a"])
+		var b := str(tie["b"])
+		if not (defs.has(a) and defs.has(b)):
+			continue
+		_seed_edge(a, b, tie, stamp)
+		var rev: Dictionary = tie.duplicate()
+		for k in (tie.get("rev", {}) as Dictionary):
+			rev[k] = (tie["rev"] as Dictionary)[k]
+		_seed_edge(b, a, rev, stamp)
+
+
+func _seed_edge(a: String, b: String, vals: Dictionary, stamp: int) -> void:
+	if graph.has_edge(a, b):
+		return
+	var e := graph.ensure_edge(a, b, stamp)
+	e["kind"] = str(vals.get("kind", ""))
+	e["fam"] = float(vals.get("fam", 0.0))
+	e["aff"] = float(vals.get("aff", 0.0))
+	e["trust"] = float(vals.get("trust", 0.3))
+	e["rivalry"] = float(vals.get("rivalry", 0.0))
 
 
 func get_mind(npc_id: String) -> NPCMind:
@@ -194,6 +233,7 @@ func _advance_sliced(stamp: int, day_now: int, weekday: int, weather: String) ->
 		_pend_weather = weather
 		budget -= _step_slice(_pend_stamp, wd, weather, budget)
 		if _pend_cursor >= _pend_ids.size():
+			_finish_step(_pend_stamp, wd)
 			last_stamp = _pend_stamp
 			_pend_stamp = -1
 
@@ -203,6 +243,7 @@ func _flush_pending() -> void:
 	if _pend_stamp < 0:
 		return
 	_step_slice(_pend_stamp, _pend_wd, _pend_weather, 1 << 30)
+	_finish_step(_pend_stamp, _pend_wd)
 	last_stamp = _pend_stamp
 	_pend_stamp = -1
 
@@ -213,8 +254,10 @@ func reset_all() -> void:
 	global_log.clear()
 	last_stamp = -1
 	_pend_stamp = -1
-	_sv_active = false
+	_cancel_async_save()
 	rng.seed = DEFAULT_SEED
+	graph.edges.clear()
+	gossip.clear()
 	var keep: Array = defs.values()
 	register_citizens(keep)
 	save_state()
@@ -244,7 +287,33 @@ func _step(stamp: int, weekday: int, weather: String) -> void:
 	var raining := (weather == "rain" or weather == "storm")
 	for id in minds:
 		_step_mind(minds[id] as NPCMind, stamp, hour, weekday, weather, raining)
+	_finish_step(stamp, weekday)
 
+
+## Wird genau einmal pro Zeitschritt aufgerufen, nachdem alle Buerger entschieden haben (egal ob sofort oder
+## ueber mehrere Frames verteilt): Gespraeche und Gerede laufen auf dem Endstand des Schritts.
+func _finish_step(stamp: int, weekday: int) -> void:
+	var hour := float(stamp % 1440) / 60.0
+	gossip.step(stamp, _presence(hour, weekday))
+
+
+## Wer ist gerade wo (und wach)? Grundlage fuer Gespraeche und Gerede. Freundesgruppen (group_slot) werden in der
+## Darstellung noch vom klassischen Tagesplan gesteuert, also gilt fuer ihren Ort derselbe Plan.
+func _presence(hour: float, weekday: int) -> Array:
+	var out: Array = []
+	for id in minds:
+		var mind: NPCMind = minds[id]
+		if bool(mind.intent.get("hidden", false)):
+			continue
+		var action := str(mind.intent.get("action", "relax"))
+		var place := str(mind.intent.get("place_id", ""))
+		var def: Dictionary = defs.get(id, {})
+		if def.has("group_slot"):
+			place = NPCDatabase.scheduled_place_id(def, hour, weekday)
+		if place == "":
+			continue
+		out.append({"id": str(id), "place": place, "action": action})
+	return out
 
 ## Rechnet den Schritt fuer hoechstens `budget` Buerger weiter (ab _pend_cursor). Gibt die Anzahl zurueck.
 func _step_slice(stamp: int, weekday: int, weather: String, budget: int) -> int:
@@ -396,12 +465,36 @@ func _push_history(mind: NPCMind, entry: Dictionary) -> void:
 
 
 # ------------------------------------------------------------------
+# Soziales Netz: Vorfaelle, Haltung, Ruf (Phase 3)
+# ------------------------------------------------------------------
+
+func _social_dict() -> Dictionary:
+	return {"graph": graph.to_dict(), "gossip": gossip.to_dict()}
+
+
+## Meldet einen Vorfall des Spielers. Nur Opfer und Augenzeugen erfahren sofort davon, der Rest durch Gespraeche.
+func report_player_incident(kind: String, victim: String, place: String, witnesses: Array = [],
+		severity: float = 0.6, who: Dictionary = {}) -> String:
+	_dirty = true
+	return gossip.report_incident(kind, victim, place, maxi(last_stamp, 0), witnesses, severity, who)
+
+
+## Haltung eines NPCs gegenueber dem Spieler; direct_trust = direkte Beziehung (NPCMemory, -100..100).
+func social_stance(npc_id: String, direct_trust: float = 0.0) -> Dictionary:
+	return gossip.stance_for(npc_id, maxi(last_stamp, 0), direct_trust)
+
+
+func reputation() -> Dictionary:
+	return gossip.reputation(maxi(last_stamp, 0))
+
+
+# ------------------------------------------------------------------
 # Persistenz
 # ------------------------------------------------------------------
 
 func save_state() -> void:
 	_flush_pending()
-	_sv_active = false # ein angefangenes schrittweises Speichern wird durch dieses vollstaendige ersetzt
+	_cancel_async_save() # ein angefangenes schrittweises Speichern wird durch dieses vollstaendige ersetzt
 	var mdata: Dictionary = {}
 	for id in minds:
 		mdata[id] = (minds[id] as NPCMind).to_dict()
@@ -415,6 +508,7 @@ func save_state() -> void:
 		"rng_state": str(rng.state),
 		"minds": mdata,
 		"log": log_out,
+		"social": _social_dict(),
 	}
 	_write_save_text(JSON.stringify(data, "", true, true))
 	_dirty = false
@@ -447,11 +541,26 @@ func begin_async_save() -> void:
 	for i in range(maxi(0, global_log.size() - 40), global_log.size()):
 		log_out.append(global_log[i])
 	_sv_log = JSON.stringify(log_out, "", true, true)
+	_sv_social = JSON.stringify(gossip.to_dict(), "", true, true) # Gerede ist klein; der grosse Beziehungsgraph wird in Stuecken geschrieben
+	_sv_phase = 0
 	_sv_head = {"version": SAVE_VERSION, "last_stamp": last_stamp, "rng_seed": str(rng.seed), "rng_state": str(rng.state)}
+	_cancel_async_save()
+	_sv_file = FileAccess.open(save_path + ".tmp", FileAccess.WRITE)
+	if _sv_file == null:
+		push_warning("SocietySim: Speichern fehlgeschlagen (%s)" % save_path)
+		return
+	var head := JSON.stringify(_sv_head, "", true, true)
+	_sv_file.store_string(head.substr(0, head.length() - 1) + ",\"minds\":{")
+	_sv_first = true
 	_sv_ids = minds.keys()
 	_sv_cursor = 0
-	_sv_parts = PackedStringArray()
 	_sv_active = true
+
+
+## Bricht ein angefangenes schrittweises Speichern ab (die halbe .tmp-Datei wird beim naechsten Speichern ueberschrieben).
+func _cancel_async_save() -> void:
+	_sv_active = false
+	_sv_file = null
 
 
 ## Erzeugt das naechste Stueck. Gibt true zurueck, wenn nichts mehr offen ist (fertig oder nichts zu tun).
@@ -459,26 +568,45 @@ func async_save_step(budget: int = SAVE_SLICE) -> bool:
 	if not _sv_active:
 		return true
 	var n := 0
+	if _sv_phase == 0:
+		while _sv_cursor < _sv_ids.size() and n < budget:
+			var id := str(_sv_ids[_sv_cursor])
+			_sv_cursor += 1
+			n += 1
+			var mind := minds.get(id) as NPCMind
+			if mind != null:
+				_sv_file.store_string("%s%s:%s" % ["" if _sv_first else ",", JSON.stringify(id), JSON.stringify(mind.to_dict(), "", true, true)])
+				_sv_first = false
+		if _sv_cursor < _sv_ids.size():
+			return false
+		# Buerger fertig: Log und Gerede schreiben, danach den Beziehungsgraphen in Stuecken (Phase 1).
+		_sv_file.store_string("},\"log\":" + _sv_log + ",\"social\":{\"gossip\":" + _sv_social + ",\"graph\":{")
+		_sv_phase = 1
+		_sv_ids = graph.edges.keys()
+		_sv_cursor = 0
+		_sv_first = true
+		return false
 	while _sv_cursor < _sv_ids.size() and n < budget:
-		var id := str(_sv_ids[_sv_cursor])
+		var a := str(_sv_ids[_sv_cursor])
 		_sv_cursor += 1
 		n += 1
-		var mind := minds.get(id) as NPCMind
-		if mind != null:
-			_sv_parts.append("%s:%s" % [JSON.stringify(id), JSON.stringify(mind.to_dict(), "", true, true)])
+		if graph.edges.has(a):
+			_sv_file.store_string("%s%s:%s" % ["" if _sv_first else ",", JSON.stringify(a), JSON.stringify(graph.edges[a], "", true, true)])
+			_sv_first = false
 	if _sv_cursor < _sv_ids.size():
 		return false
 	_sv_active = false
-	var head := JSON.stringify(_sv_head, "", true, true)
-	var text := head.substr(0, head.length() - 1) + ",\"minds\":{" + ",".join(_sv_parts) + "},\"log\":" + _sv_log + "}"
-	_sv_parts = PackedStringArray()
-	_write_save_text(text)
+	_sv_file.store_string("}}}")
+	_sv_file.close()
+	_sv_file = null
+	if DirAccess.rename_absolute(save_path + ".tmp", save_path) != OK:
+		DirAccess.copy_absolute(save_path + ".tmp", save_path)
 	_dirty = false
 	return true
 
 
 func load_state() -> void:
-	_sv_active = false
+	_cancel_async_save()
 	if not FileAccess.file_exists(save_path):
 		return
 	var f := FileAccess.open(save_path, FileAccess.READ)
@@ -507,3 +635,9 @@ func load_state() -> void:
 	for id in minds.keys():
 		if _saved_minds.has(id):
 			minds[id] = NPCMind.from_saved(defs[id], _saved_minds[id])
+	# Soziales Netz (aeltere Speicherstaende haben keins: dann bleiben die Startbeziehungen).
+	var soc: Variant = data.get("social", null)
+	if typeof(soc) == TYPE_DICTIONARY:
+		graph.load_dict((soc as Dictionary).get("graph", {}))
+		gossip.load_dict((soc as Dictionary).get("gossip", {}))
+		_seed_relationships()

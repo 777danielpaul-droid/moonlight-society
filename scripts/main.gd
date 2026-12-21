@@ -62,6 +62,16 @@ func _build_world_and_systems() -> void:
 	env_controller.name = "EnvironmentController"
 	add_child(env_controller)
 
+	# Licht-Budget: blendet weit entfernte Punkt-/Spotlichter automatisch aus (spart GPU-Zeit, siehe light_budget.gd).
+	var light_budget := LightBudget.new()
+	light_budget.name = "LightBudget"
+	add_child(light_budget)
+
+	# Grafik-Tuner: Aufloesung, TAA, SSAO-Qualitaet und Licht-Reichweite je Preset; in der Stufe AUTO regelt er nach.
+	var graphics_tuner := GraphicsTuner.new()
+	graphics_tuner.name = "GraphicsTuner"
+	add_child(graphics_tuner)
+
 	city_builder = CityBuilder.new()
 	city_builder.name = "CityBuilder"
 	add_child(city_builder)
@@ -423,6 +433,9 @@ func _enter_driving() -> void:
 	if jace_npc:
 		jace_npc.call("set_suspended", false)
 
+	if player_car.engine_blown:
+		# Nie mit geplatztem Motor (0 RPM / nur Standgas) losfahren lassen.
+		player_car.repair_engine()
 	player_car.controls_enabled = not race_manager.in_countdown
 	chase_camera.set_orbit_mode(false)
 	_sync_parked_vehicles_visibility()
@@ -928,7 +941,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mode == AppMode.ON_FOOT:
 		if (dialogue_ui and dialogue_ui.is_open) or (sleep_ui and (sleep_ui.is_open or sleep_ui.is_sleeping)) or (npc_interaction_ui and npc_interaction_ui.is_open):
 			return
-		if event.is_action_pressed("exit_enter_car"):
+		if event.is_action_pressed("emote_nice") and world_director and world_director.social:
+			world_director.social.player_gesture("nice")
+		elif event.is_action_pressed("emote_insult") and world_director and world_director.social:
+			world_director.social.player_gesture("insult")
+		elif event.is_action_pressed("attack_npc") and world_director and world_director.social:
+			world_director.social.player_attack()
+		elif event.is_action_pressed("exit_enter_car"):
 			_try_reenter_car()
 		elif event.is_action_pressed("camera_switch"):
 			var fp := chase_camera.toggle_on_foot_first_person()
@@ -1024,6 +1043,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			2.4,
 			UITheme.COL_PINK if police_manager.pursuit_active else UITheme.COL_CYAN
 		)
+	elif event.is_action_pressed("emote_nice") and world_director and world_director.social:
+		world_director.social.player_gesture("nice")
+	elif event.is_action_pressed("emote_insult") and world_director and world_director.social:
+		world_director.social.player_gesture("insult")
 	elif event.is_action_pressed("interact") and not race_manager.race_active:
 		var near_car_npc := world_director.get_nearest_interactable_npc(player_car.global_position, 8.2) if (world_director and player_car.speed_kmh < 22.0) else {}
 		if not near_car_npc.is_empty():

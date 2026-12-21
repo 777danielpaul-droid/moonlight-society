@@ -1,7 +1,7 @@
 class_name SimDebugOverlay
 extends CanvasLayer
 ## Entwickler-Overlay der Society-Simulation.
-## F9 = an/aus, F10 = naechster NPC, Shift+F10 = voriger NPC.
+## F9 = an/aus, F10 = naechster NPC, Shift+F10 = voriger NPC. Unten: Ruf des Spielers, Haltung und Gerede.
 ## Zeigt je NPC Aktion, Ort, Beduerfnisse und Geld; fuer den gewaehlten NPC Persoenlichkeit, Ziele
 ## und die letzten Entscheidungen samt Begruendung.
 
@@ -113,4 +113,33 @@ func _build_text() -> String:
 	t.append("Letzte Entscheidungen:")
 	for e in _society.get_recent_decisions(sel.id, 6):
 		t.append("  %s  %s@%s  (%s)" % [str(e["time"]), str(e["action"]), str(e["place"]), str(e["why"])])
+	_append_social(t, sel)
 	return "\n".join(t)
+
+
+## Ruf, Haltung des gewaehlten NPCs und die letzten Gerueche (mit Quelle, Kette, Glaubwuerdigkeit).
+func _append_social(t: PackedStringArray, sel: NPCMind) -> void:
+	var gs := _society.gossip
+	var now := maxi(_society.last_stamp, 0)
+	var rep := gs.reputation(now)
+	t.append("")
+	t.append("=== RUF DES SPIELERS: %s | Gesamt %.1f | %d von %d wissen davon, Eingeweihte %.1f ===" % [
+		str(rep["label"]), float(rep["overall"]), int(rep["informed"]), int(rep["citizens"]), float(rep["informed_mean"])])
+	for d in (rep["districts"] as Dictionary):
+		var dd: Dictionary = rep["districts"][d]
+		t.append("  %-9s %d/%d wissen davon, Eingeweihte %.1f (%s)" % [str(dd["label"]), int(dd["informed"]), int(dd["n"]), float(dd["informed_mean"]), str(dd["label_text"])])
+	var direct := float(NPCMemory.get_record(sel.id).get("trust", 0))
+	var st := gs.stance_for(sel.id, now, direct)
+	t.append("Haltung von %s: %s | Punkte %.1f (direkt %.0f, Gerede %.1f)" % [sel.display_name, str(st["label"]), float(st["score"]), direct, float(st["social"])])
+	for m in gs.memories_of(sel.id):
+		var chain := PackedStringArray()
+		for c in (m["chain"] as Array):
+			chain.append(gs._name(str(c)).get_slice(" ", 0))
+		t.append("  %s %s | %s | Glaubw. %.2f | %dx gehoert | %s -> %.1f" % [
+			GossipSystem.format_stamp(int(m["stamp"])), str((GossipSystem.KINDS[str(m["kind"])] as Dictionary)["label"]),
+			str(m["source"]), float(m["credibility"]), int(m["times_heard"]), " > ".join(chain), gs.memory_effect(sel.id, m, now)])
+	t.append("Letztes Gerede:")
+	for i in range(maxi(0, gs.chatter_log.size() - 5), gs.chatter_log.size()):
+		var e: Dictionary = gs.chatter_log[i]
+		t.append("  %s %s -> %s (%s, %.2f%s)" % [str(e["time"]), gs._name(str(e["teller"])).get_slice(" ", 0), gs._name(str(e["listener"])).get_slice(" ", 0),
+			str(e["place"]), float(e["credibility"]), "" if bool(e["accepted"]) else ", abgetan"])

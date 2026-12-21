@@ -14,6 +14,9 @@ enum PropType {
 
 const MAX_ACTIVE_DYNAMIC := 16
 static var _active_props: Array[DestructibleProp] = []
+## Optionaler Beobachter fuer Sachschaden: Callable(position: Vector3, speed_ms: float, body: Node).
+## Der SocialBridge nutzt das, damit Augenzeugen den Sachschaden weitererzaehlen koennen.
+static var hit_hook: Callable = Callable()
 
 var prop_type: int = PropType.BOLLARD
 var _triggered: bool = false
@@ -117,6 +120,8 @@ func _on_vehicle_hit(body: Node) -> void:
 		return
 
 	_triggered = true
+	if hit_hook.is_valid():
+		hit_hook.call(global_position, speed, body)
 	if _trigger_area:
 		_trigger_area.set_deferred("monitoring", false)
 

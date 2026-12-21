@@ -8,26 +8,35 @@ Alle Zeiten in Millisekunden. Frame-Budget bei 60 FPS: 16.7 ms.
 ... messe 600 NPCs
 
 NPCs | Schritt Sim+Gerede (avg / p99) | davon Gerede avg | Ruf | Tagesplan alle 3s | Speichern | Datei KB | Laden | RAM MB
-  18 |   1.39 /   3.01 |   0.13 |   0.14 |    0.02 |     1.8 |     117 |     2.5 |    2.9
-  50 |   4.11 /   9.62 |   0.46 |   0.37 |    0.06 |     5.4 |     317 |     6.5 |    8.3
- 150 |  11.66 /  25.66 |   1.20 |   0.97 |    0.17 |    14.3 |     939 |    16.4 |   26.6
- 300 |  27.67 / 133.25 |   3.28 |   3.70 |    0.50 |    58.6 |    1875 |    45.4 |   54.9
- 600 |  64.77 / 218.47 |   7.09 |   3.01 |    0.70 |    72.7 |    3742 |    72.1 |  112.2
+  18 |   2.08 /   4.37 |   0.07 |   0.21 |    0.03 |     6.4 |     190 |     5.8 |    6.9
+  50 |   5.69 /  13.50 |   0.20 |   0.37 |    0.08 |    13.1 |     519 |    14.8 |   19.8
+ 150 |  17.11 /  36.62 |   0.57 |   0.51 |    0.26 |    40.8 |    1658 |    46.8 |   56.7
+ 300 |  34.11 /  71.40 |   1.23 |   0.78 |    0.49 |    87.8 |    3494 |   100.2 |  120.8
+ 600 |  70.24 / 151.43 |   3.12 |   1.26 |    0.97 |   183.9 |    7349 |   234.5 |  257.6
+
+Schrittweises Speichern (Autosave im Spiel, 32 Buerger pro Frame):
+NPCs | Frames | schlimmster Frame | vollstaendiges Speichern | Inhalt identisch
+  18 |      3 |    2.34 ms |     6.4 ms | JA
+  50 |      5 |    4.24 ms |    13.1 ms | JA
+ 150 |     11 |    4.66 ms |    40.8 ms | JA
+ 300 |     21 |    5.45 ms |    87.8 ms | JA
+ 600 |     39 |    7.96 ms |   183.9 ms | JA
+Speicher-Gleichheits-Check: BESTANDEN
 
 Einschaetzung (Richtwerte: Schritt < 1 ms gut, Tagesplan < 1 ms gut, Speichern < 20 ms gut):
-  18 NPCs: Simulationsschritt ok, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung gut
+  18 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung gut
   50 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung gut
- 150 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern gut, Ruf-Berechnung ok
- 300 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern ok, Ruf-Berechnung kritisch
- 600 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern kritisch, Ruf-Berechnung kritisch
+ 150 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern ok, Ruf-Berechnung ok
+ 300 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern kritisch, Ruf-Berechnung ok
+ 600 NPCs: Simulationsschritt kritisch, Tagesplan-Refresh gut, Speichern kritisch, Ruf-Berechnung ok
 
 Mit Frame-Budget (WorldDirector-Einstellung), ein Spieltag bei 60 FPS, Zeit wie im Spiel:
 NPCs | Buerger/Frame | Frame-Kosten Sim (avg / p99 / max) | Ergebnis identisch zu Sofort-Berechnung
-  18 |     8 |  0.004 /  0.001 /  2.011 | JA | gut
-  50 |     8 |  0.012 /  0.511 /  2.063 | JA | gut
- 150 |     8 |  0.038 /  0.952 /  2.241 | JA | gut
- 300 |     8 |  0.082 /  1.248 /  7.567 | JA | ok
- 600 |    15 |  0.150 /  1.864 /  9.502 | JA | kritisch
+  18 |     8 |  0.007 /  0.002 /  2.958 | JA | gut
+  50 |     8 |  0.018 /  0.773 /  3.156 | JA | gut
+ 150 |     8 |  0.053 /  1.312 /  3.103 | JA | gut
+ 300 |     8 |  0.109 /  1.583 / 12.424 | JA | kritisch
+ 600 |    15 |  0.220 /  2.645 /  9.710 | JA | kritisch
 Gleichheits-Check: BESTANDEN
 
 Nicht enthalten: 3D-Figuren (VRM-Rig, Animation), Verkehr, Rendering. Die Obergrenze sichtbarer NPCs misst bench_world.gd mit Fenster.

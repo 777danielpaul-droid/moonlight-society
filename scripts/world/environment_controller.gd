@@ -300,7 +300,7 @@ func apply_settings() -> void:
 	if WEATHER_PARAMS.has(pref_w) and pref_w != current_weather:
 		current_weather = pref_w
 
-	var quality: String = str(GameState.settings.get("graphics_quality", "high"))
+	var quality: String = GameState.effective_graphics_quality()
 	if env:
 		env.glow_enabled = bool(GameState.settings.get("bloom_enabled", true))
 		var ssr_pref := bool(GameState.settings.get("ssr_enabled", true))
@@ -312,11 +312,12 @@ func apply_settings() -> void:
 				env.volumetric_fog_enabled = false
 				_quality_fog_scale = 0.78
 			"medium":
+				# Alle Effekte bleiben an, nur guenstigere Qualitaet (SSR-Schritte, SSAO-Stufe, Licht-Reichweite im GraphicsTuner).
 				env.ssr_enabled = ssr_pref
 				env.ssr_max_steps = 20
 				env.ssao_enabled = true
-				env.ssil_enabled = false
-				env.volumetric_fog_enabled = false
+				env.ssil_enabled = true
+				env.volumetric_fog_enabled = true
 				_quality_fog_scale = 0.95
 			_:
 				env.ssr_enabled = ssr_pref

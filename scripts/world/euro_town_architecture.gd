@@ -459,10 +459,11 @@ static func build_marktplatz_fountain(parent: Node3D, pos: Vector3) -> void:
 		var hp := Vector3(cos(a) * 9.2, 0.68, sin(a) * 9.2)
 		var hxf := Transform3D(Basis(Vector3.UP, -a), hp)
 		b.add_box(stone, hxf * Transform3D(Basis.IDENTITY, Vector3(0.0, -0.18, 0.0)), Vector3(2.4, 0.36, 4.2), 0.4)
-		b.add_box(hedge, hxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.28, 0.0)), Vector3(1.9, 0.68, 3.6), 0.4)
+		b.add_solid_box(hedge, hxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.28, 0.0)), Vector3(1.9, 0.68, 3.6), 0.4)
 		b.add_box(MaterialLibrary.get_flower_material(i), hxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.64, 0.0)), Vector3(1.2, 0.22, 2.8), 0.5)
 
 	b.commit_to_node(ftn, "FountainMesh", true, 320.0)
+	b.commit_collision(ftn, "FountainHeckenKollision")
 
 	# Warm-aqua fountain glow illuminating the cobble plaza & reflecting in damp granite!
 	var fl := OmniLight3D.new()
@@ -751,3 +752,15 @@ static func build_classic_gas_station(parent: Node3D, pos: Vector3, yaw: float) 
 			col.shape = bs
 			sb.add_child(col)
 			gs.add_child(sb)
+
+	# Zapfsaeulen (Inseln sind flach und bleiben befahrbar, nur die Saeule selbst ist fest)
+	for ppx in [-2.6, 2.6]:
+		var pb := StaticBody3D.new()
+		pb.name = "ZapfsaeuleKollision"
+		pb.position = Vector3(ppx, 0.95, 0.0)
+		var pcol := CollisionShape3D.new()
+		var pbs := BoxShape3D.new()
+		pbs.size = Vector3(0.78, 1.9, 0.62)
+		pcol.shape = pbs
+		pb.add_child(pcol)
+		gs.add_child(pb)

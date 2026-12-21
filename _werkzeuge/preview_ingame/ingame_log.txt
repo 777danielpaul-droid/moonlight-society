@@ -1,0 +1,15 @@
+Ring eingeschaltet: false, Daten vorhanden: false, Weltaufbau: 7699 ms
+LandschaftsRing im Baum: false
+Alte generierte Berge vorhanden: true (erwartet: true)
+Screenshot: ingame_spawn_west.png
+Screenshot: ingame_spawn_ost.png
+Screenshot: ingame_spawn_nord.png
+Screenshot: ingame_landstrasse_sued.png
+Screenshot: ingame_rand_hang_west.png
+Screenshot: ingame_gipfel_ueberblick.png
+Kollision (11, 102): Treffer y=1.25, Terrain 0.00, Abweichung 1.25 m, Objekt 'PlayerCar'
+Kollision (-300, 150): Treffer y=0.05, Terrain 0.00, Abweichung 0.05 m, Objekt 'AutobahnKollision'
+Kollision (-560, 300): Treffer y=0.00, Terrain 0.00, Abweichung 0.00 m, Objekt 'SuedstadtGroundAndBounds'
+Kollision (-760, 0): KEIN Treffer (erwartet y=0.00)
+Kollision (600, 500): Treffer y=0.00, Terrain 0.00, Abweichung 0.00 m, Objekt 'SuedstadtGroundAndBounds'
+Frametime: avg 16.67 ms (60.0 FPS), p99 16.80 ms | Draw-Calls 105, Primitive 1835880, VRAM 1992 MB, Texturen 1440 MB

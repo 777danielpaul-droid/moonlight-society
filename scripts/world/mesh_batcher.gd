@@ -8,6 +8,10 @@ extends RefCounted
 
 var _surfaces: Dictionary = {} # Material -> SurfaceTool
 
+## Optionale Kollisionsboxen. MeshBatcher erzeugt von sich aus KEINE Kollision (reine Optik);
+## wer feste Waende/Moebel will, meldet sie hier an und ruft nach dem Aufbau commit_collision() auf.
+var _col_boxes: Array = []   # [Transform3D, Vector3]
+
 
 func _st(mat: Material) -> SurfaceTool:
 	if not _surfaces.has(mat):
@@ -203,6 +207,34 @@ func add_sloped_awning(mat: Material, xf: Transform3D, width: float, proj: float
 	add_quad(mat, vl, vr, br, bl, uv_scale)
 	# Underside of awning
 	add_quad(mat, br, bl, tl, tr, uv_scale)
+
+
+func add_collision_box(xf: Transform3D, size: Vector3) -> void:
+	_col_boxes.append([xf, size])
+
+
+## Eine Box mit Optik UND Kollision (gleiche Masse).
+func add_solid_box(mat: Material, xf: Transform3D, size: Vector3, uv_density: float = 0.25, skip_bottom: bool = false) -> void:
+	add_box(mat, xf, size, uv_density, skip_bottom)
+	_col_boxes.append([xf, size])
+
+
+## Legt einen StaticBody3D mit allen angemeldeten Boxen unter `parent` (gleiches Koordinatensystem wie die Meshes).
+func commit_collision(parent: Node3D, body_name: String) -> StaticBody3D:
+	if _col_boxes.is_empty():
+		return null
+	var body := StaticBody3D.new()
+	body.name = body_name
+	for e in _col_boxes:
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = e[1]
+		cs.shape = bx
+		cs.transform = e[0]
+		body.add_child(cs)
+	parent.add_child(body)
+	_col_boxes.clear()
+	return body
 
 
 func commit_to_node(parent: Node3D, prefix: String, cast_shadows: bool = true, vis_end: float = 0.0) -> Array[MeshInstance3D]:

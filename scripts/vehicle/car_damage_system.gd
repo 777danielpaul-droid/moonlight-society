@@ -423,7 +423,7 @@ func _build_particles(car_id: String) -> void:
 		remove_child(ch)
 		ch.queue_free()
 
-	var is_mid_engine := (car_id == "ferrari_f8_lbwk" or car_id == "lamborghini_aventador")
+	var is_mid_engine := (car_id == "ferrari_f8_lbwk" or car_id == "lamborghini_aventador" or car_id == "aston_martin_valhalla" or car_id == "huracan_falcon")
 	var is_compact := (car_id == "peugeot_106_rallye")
 	var smoke_pos := Vector3(0.0, 0.88, 1.12) if is_mid_engine else Vector3(0.0, 0.86, -1.22 if is_compact else -1.52)
 

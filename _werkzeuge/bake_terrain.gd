@@ -76,14 +76,16 @@ func _run() -> void:
 		_say("Feldwege: %d ms" % (Time.get_ticks_msec() - t0))
 	var trees := PackedFloat32Array()
 	var rocks := PackedFloat32Array()
+	var flora := PackedByteArray()
 	if stage >= 3:
 		t0 = Time.get_ticks_msec()
 		trees = _scatter_trees()
 		rocks = _scatter_rocks()
+		flora = _make_flora_mask()
 		_say("Vegetation: %d Baeume, %d Felsen, %d ms" % [trees.size() / 6, rocks.size() / 6, Time.get_ticks_msec() - t0])
 	_debug_map(trees, rocks)
 	if stage >= 3:
-		await _write_all(trees, rocks)
+		await _write_all(trees, rocks, flora)
 	var f := FileAccess.open(out_dir + "/bake_log.txt", FileAccess.WRITE)
 	if f != null:
 		f.store_string("\n".join(log_lines))
@@ -305,9 +307,12 @@ func _make_tracks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2024
 	for side in [1.0, -1.0]:
-		var poly := _plan_track(country, total, side, astar, rng)
-		if poly.size() > 10:
-			tracks.append(poly)
+		var pockets := _find_pockets(country, total, side)
+		for pk in pockets:
+			var poly := _plan_track(country, total, side, astar, rng, pk[0], pk[1])
+			if poly.size() > 10:
+				tracks.append(poly)
+	_plan_spurs(astar, rng)
 	for t in tracks:
 		_carve_track(t)
 	_say("Feldwege: %d" % tracks.size())
@@ -350,108 +355,206 @@ func _cell_of(x: float, z: float) -> Vector2i:
 	return Vector2i(clampi(int((x - X0) / CS), 0, CNX - 1), clampi(int((z - Z0) / CS), 0, CNZ - 1))
 
 
-func _plan_track(country: Curve3D, total: float, side: float, astar: AStarGrid2D, rng: RandomNumberGenerator) -> PackedVector3Array:
-	var empty := PackedVector3Array()
-	# Abzweige: passende Stellen an der Landstrasse mit freiem Platz seitlich
-	var cand: Array[float] = []
-	var d := 130.0
-	while d < total - 160.0:
+func _find_pockets(country: Curve3D, total: float, side: float) -> Array:
+	# Freie Abschnitte neben der Landstrasse (zwischen den Autobahn-Anschlussstellen)
+	var free: Array[float] = []
+	var d := 110.0
+	while d < total - 120.0:
 		var p := country.sample_baked(d, true)
 		var f := _fwd_at(country, d, total)
 		var nrm := Vector3(-f.z, 0.0, f.x) * side
 		var q := p + nrm * (CountryRoad.ROAD_W * 0.5 + 44.0)
 		var q2 := p + nrm * (CountryRoad.ROAD_W * 0.5 + 90.0)
 		if _d(q.x, q.z) > 26.0 and _d(q2.x, q2.z) > 26.0:
-			cand.append(d)
+			free.append(d)
 		d += 10.0
-	if cand.size() < 6:
-		_say("Feldweg Seite %.0f: zu wenige freie Abzweig-Stellen (%d)" % [side, cand.size()])
-		return empty
-	var dA: float = cand[0]
-	var dB: float = cand[cand.size() - 1]
-	# erste Stelle ab Anfang; zweite weit entfernt davon
-	for c in cand:
-		if c - dA > 0.0 and dB - c < 0.0:
-			break
-	_say("Feldweg Seite %.0f: Abzweige bei %.0f und %.0f m (von %.0f)" % [side, dA, dB, total])
-	var jp := []
-	for dd in [dA, dB]:
-		var pj := country.sample_baked(dd, true)
-		var fj := _fwd_at(country, dd, total)
-		var nj := Vector3(-fj.z, 0.0, fj.x) * side
-		jp.append([pj + nj * (CountryRoad.ROAD_W * 0.5 + 1.5), nj, pj])
-	# Zwischenpunkte: wechselnder seitlicher Abstand -> geschwungener Weg
-	var wps: Array = []
-	var nwp := 4
-	for k in range(1, nwp + 1):
-		var dk: float = lerpf(dA, dB, float(k) / float(nwp + 1))
+	var pockets: Array = []
+	var run_start := -1.0
+	var prev := -1.0
+	for v in free:
+		if run_start < 0.0:
+			run_start = v
+		elif v - prev > 15.0:
+			if prev - run_start >= 160.0:
+				pockets.append([run_start + 15.0, prev - 15.0])
+			run_start = v
+		prev = v
+	if run_start >= 0.0 and prev - run_start >= 160.0:
+		pockets.append([run_start + 15.0, prev - 15.0])
+	_say("Seite %.0f: %d freie Taschen %s" % [side, pockets.size(), str(pockets)])
+	return pockets
+
+
+func _plan_track(country: Curve3D, total: float, side: float, astar: AStarGrid2D, rng: RandomNumberGenerator, dA: float, dB: float) -> PackedVector3Array:
+	# Rundkurs in einer freien Tasche: Abzweig A -> Bogen nach aussen -> Abzweig B
+	var frames: Array = []
+	var nf := clampi(int((dB - dA) / 60.0), 3, 8)
+	for k in range(nf + 1):
+		var dk: float = lerpf(dA, dB, float(k) / float(nf))
 		var pk := country.sample_baked(dk, true)
 		var fk := _fwd_at(country, dk, total)
-		var nk := Vector3(-fk.z, 0.0, fk.x) * side
-		var best := Vector3.ZERO
-		var best_score := -1.0e9
-		for L in [70.0, 100.0, 130.0, 160.0, 190.0, 220.0, 250.0]:
-			var qq: Vector3 = pk + nk * (CountryRoad.ROAD_W * 0.5 + L)
-			var dd2 := _d(qq.x, qq.z)
-			if dd2 < 34.0:
+		frames.append([pk, Vector3(-fk.z, 0.0, fk.x) * side])
+	var half := CountryRoad.ROAD_W * 0.5
+	var chain: Array[Vector3] = [(frames[0][0] as Vector3) + (frames[0][1] as Vector3) * (half + 1.5)]
+	for k in range(1, nf):
+		var fr: Array = frames[k]
+		var desired := 45.0 + (175.0 - 45.0) * pow(sin(PI * float(k) / float(nf)), 0.8) + rng.randf_range(-12.0, 12.0)
+		var wp := _pick_lateral(fr[0], fr[1], half, desired)
+		if wp != Vector3.ZERO:
+			chain.append(wp)
+	chain.append((frames[nf][0] as Vector3) + (frames[nf][1] as Vector3) * (half + 1.5))
+	return _route_chain(chain, astar, true, false, "Rundkurs %.0f..%.0f" % [dA, dB])
+
+
+func _pick_lateral(pos: Vector3, nrm: Vector3, half: float, desired: float) -> Vector3:
+	for off in [0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0, 80.0, -80.0]:
+		var L: float = desired + off
+		if L < 40.0:
+			continue
+		var q: Vector3 = pos + nrm * (half + L)
+		if _d(q.x, q.z) >= 34.0:
+			return q
+	return Vector3.ZERO
+
+
+func _plan_spurs(astar: AStarGrid2D, rng: RandomNumberGenerator) -> void:
+	# Stichwege von den Altstadt-Strassen in die Huegel (West, Ost, Nord), enden in einem kleinen Wendekreis
+	var pass_pts: Array[Vector2] = []
+	for pp in city._panorama_pass_samples:
+		pass_pts.append(Vector2(pp.x, pp.z))
+	var want := {"W": [Vector2(-1, 0), 1.0e9], "E": [Vector2(1, 0), -1.0e9], "N": [Vector2(0, -1), 1.0e9]}
+	var best := {}
+	for seg in city.road_segments:
+		var a: Vector2 = seg["start"]
+		var b: Vector2 = seg["end"]
+		var wd := float(seg["width"])
+		if wd < 5.0 or a.distance_to(b) < 4.0:
+			continue
+		var m := (a + b) * 0.5
+		if absf(m.x) > 420.0 or m.y > 140.0 or m.y < -330.0:
+			continue
+		var near_pass := false
+		for pp2 in pass_pts:
+			if pp2.distance_to(m) < 70.0:
+				near_pass = true
+				break
+		if near_pass:
+			continue
+		var t := (b - a).normalized()
+		for sgn in [1.0, -1.0]:
+			var n: Vector2 = Vector2(-t.y, t.x) * sgn
+			var ok := true
+			for L in [44.0, 90.0, 150.0, 220.0]:
+				var q: Vector2 = m + n * (wd * 0.5 + L)
+				if _d(q.x, q.y) < 26.0:
+					ok = false
+					break
+			if not ok:
 				continue
-			var sc: float = _hg(qq.x, qq.z) * 0.6 + rng.randf() * 18.0 + (float(k % 2) * 2.0 - 1.0) * (L - 150.0) * 0.12
-			if sc > best_score:
-				best_score = sc
-				best = qq
-		if best != Vector3.ZERO:
-			wps.append(best)
-	# A*-Pfad
-	var pts2d: Array[Vector2] = []
-	var chain: Array[Vector3] = [jp[0][0]]
-	for w in wps:
-		chain.append(w)
-	chain.append(jp[1][0])
-	# Start-/Endbereich begehbar machen
-	for e in [jp[0][0], jp[1][0]]:
-		var ec := _cell_of((e as Vector3).x, (e as Vector3).z)
+			for key in want:
+				var dirw: Vector2 = want[key][0]
+				if n.dot(dirw) < 0.75:
+					continue
+				var score := -m.dot(dirw)   # kleiner = weiter aussen
+				if not best.has(key) or score < float(best[key][0]):
+					best[key] = [score, m, n, wd]
+	for key in best:
+		var info: Array = best[key]
+		var m2: Vector2 = info[1]
+		var n2: Vector2 = info[2]
+		var wd2: float = info[3]
+		var nrm := Vector3(n2.x, 0.0, n2.y)
+		var start := Vector3(m2.x, 0.0, m2.y) + nrm * (wd2 * 0.5 + 1.5)
+		var tang := Vector3(-n2.y, 0.0, n2.x)
+		var chain: Array[Vector3] = [start]
+		var nwp := 5
+		var phase := rng.randf() * TAU
+		for k in range(1, nwp + 1):
+			var L: float = 60.0 + (float(k) / float(nwp)) * 330.0
+			var base := Vector3(m2.x, 0.0, m2.y) + nrm * (wd2 * 0.5 + L)
+			var wp := base + tang * sin(phase + float(k) * 1.4) * 45.0
+			if _d(wp.x, wp.z) < 34.0:
+				wp = base
+			if _d(wp.x, wp.z) >= 34.0:
+				chain.append(wp)
+		var poly := _route_chain(chain, astar, false, true, "Stichweg " + str(key))
+		if poly.size() > 10:
+			tracks.append(poly)
+
+
+func _route_chain(chain: Array[Vector3], astar: AStarGrid2D, end_on_road: bool, turnaround: bool, label: String) -> PackedVector3Array:
+	var empty := PackedVector3Array()
+	if chain.size() < 2:
+		return empty
+	var reopened: Array[Vector2i] = []
+	var ends: Array[Vector3] = [chain[0]]
+	if end_on_road:
+		ends.append(chain[chain.size() - 1])
+	for e in ends:
+		var ec := _cell_of(e.x, e.z)
 		for dz in range(-9, 10):
 			for dx in range(-9, 10):
 				var cc := ec + Vector2i(dx, dz)
 				if cc.x < 0 or cc.y < 0 or cc.x >= CNX or cc.y >= CNZ:
 					continue
-				if Vector2(dx, dz).length() * CS <= 36.0:
+				if Vector2(dx, dz).length() * CS <= 36.0 and astar.is_point_solid(cc):
 					astar.set_point_solid(cc, false)
+					reopened.append(cc)
 	var path_cells: Array[Vector2i] = []
-	for i in range(chain.size() - 1):
-		var a := _cell_of(chain[i].x, chain[i].z)
-		var b := _cell_of(chain[i + 1].x, chain[i + 1].z)
-		var seg := astar.get_id_path(a, b)
+	var cur := _cell_of(chain[0].x, chain[0].z)
+	var failed := false
+	for ti in range(1, chain.size()):
+		var tgt := _cell_of(chain[ti].x, chain[ti].z)
+		var seg := astar.get_id_path(cur, tgt)
 		if seg.is_empty():
-			_say("Feldweg: kein Pfad zwischen Punkt %d und %d (uebersprungen)" % [i, i + 1])
+			if ti == chain.size() - 1 and end_on_road:
+				failed = true
+				break
 			continue
 		for c in seg:
 			if path_cells.is_empty() or path_cells[path_cells.size() - 1] != c:
 				path_cells.append(c)
-	if path_cells.size() < 20:
+		cur = tgt
+	for rc in reopened:
+		astar.set_point_solid(rc, true)
+	if failed or path_cells.size() < 20:
+		_say("%s: kein Weg gefunden -> verworfen" % label)
 		return empty
+	var pts: Array[Vector2] = []
+	var road_start := Vector2(chain[0].x, chain[0].z)
+	pts.append(road_start - (Vector2(chain[1].x, chain[1].z) - road_start).normalized() * 6.0)
+	pts.append(road_start)
 	for c in path_cells:
-		pts2d.append(Vector2(X0 + (c.x + 0.5) * CS, Z0 + (c.y + 0.5) * CS))
-	pts2d.insert(0, Vector2((jp[0][2] as Vector3).x, (jp[0][2] as Vector3).z))
-	pts2d.insert(1, Vector2((jp[0][0] as Vector3).x, (jp[0][0] as Vector3).z))
-	pts2d.append(Vector2((jp[1][0] as Vector3).x, (jp[1][0] as Vector3).z))
-	pts2d.append(Vector2((jp[1][2] as Vector3).x, (jp[1][2] as Vector3).z))
-	# Glaetten (Chaikin) und gleichmaessig neu abtasten
+		pts.append(Vector2(X0 + (c.x + 0.5) * CS, Z0 + (c.y + 0.5) * CS))
+	if end_on_road:
+		var road_end := Vector2(chain[chain.size() - 1].x, chain[chain.size() - 1].z)
+		pts.append(road_end)
+		pts.append(road_end + (road_end - pts[pts.size() - 2]).normalized() * 6.0)
+	elif turnaround:
+		# Wendekreis (R = 15 m) am Ende
+		var last := pts[pts.size() - 1]
+		var dir := (last - pts[maxi(0, pts.size() - 4)]).normalized()
+		var side_v := Vector2(-dir.y, dir.x)
+		var cc2 := last + dir * 4.0 + side_v * 15.0
+		for k in range(1, 15):
+			var ang := float(k) / 14.0 * TAU
+			var off := (last - cc2)
+			var rot := off.rotated(ang)
+			pts.append(cc2 + rot)
 	for it in range(3):
-		var np: Array[Vector2] = [pts2d[0]]
-		for i in range(pts2d.size() - 1):
-			np.append(pts2d[i] * 0.75 + pts2d[i + 1] * 0.25)
-			np.append(pts2d[i] * 0.25 + pts2d[i + 1] * 0.75)
-		np.append(pts2d[pts2d.size() - 1])
-		pts2d = np
-	var res: Array[Vector2] = [pts2d[0]]
+		var np: Array[Vector2] = [pts[0]]
+		for i in range(pts.size() - 1):
+			np.append(pts[i] * 0.75 + pts[i + 1] * 0.25)
+			np.append(pts[i] * 0.25 + pts[i + 1] * 0.75)
+		np.append(pts[pts.size() - 1])
+		pts = np
+	var res: Array[Vector2] = [pts[0]]
 	var acc := 0.0
-	for i in range(1, pts2d.size()):
-		acc += pts2d[i].distance_to(pts2d[i - 1])
+	for i in range(1, pts.size()):
+		acc += pts[i].distance_to(pts[i - 1])
 		if acc >= 2.0:
-			res.append(pts2d[i])
+			res.append(pts[i])
 			acc = 0.0
-	# Mittellinienhoehe: Gelaende abtasten, glaetten, Steigung begrenzen
 	var n := res.size()
 	var hs := PackedFloat32Array()
 	hs.resize(n)
@@ -463,7 +566,8 @@ func _plan_track(country: Curve3D, total: float, side: float, astar: AStarGrid2D
 			tmp[i] = (hs[i - 2] + hs[i - 1] + hs[i] + hs[i + 1] + hs[i + 2]) / 5.0
 		hs = tmp
 	hs[0] = FLAT_Y
-	hs[n - 1] = FLAT_Y
+	if end_on_road:
+		hs[n - 1] = FLAT_Y
 	for pass_i in range(30):
 		var segd := 2.0 * MAX_GRADE
 		for i in range(1, n):
@@ -471,10 +575,12 @@ func _plan_track(country: Curve3D, total: float, side: float, astar: AStarGrid2D
 		for i in range(n - 2, -1, -1):
 			hs[i] = clampf(hs[i], hs[i + 1] - segd, hs[i + 1] + segd)
 		hs[0] = FLAT_Y
-		hs[n - 1] = FLAT_Y
+		if end_on_road:
+			hs[n - 1] = FLAT_Y
 	var out := PackedVector3Array()
 	for i in range(n):
 		out.append(Vector3(res[i].x, hs[i], res[i].y))
+	_say("%s: %d Punkte" % [label, n])
 	return out
 
 
@@ -609,9 +715,37 @@ func _scatter_rocks() -> PackedFloat32Array:
 		z += step
 	return out
 
+## Maske fuer Gras/Blumen/Buesche (4-m-Raster, 2 Byte je Zelle): R = Wiesen-Eignung 0..255 (Abstand zu Strassen/Wegen,
+## Steigung, Hoehe), G = Waldanteil 0..255. Die eigentliche Streuung passiert zur Laufzeit rund um die Kamera.
+func _make_flora_mask() -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(CNX * CNZ * 2)
+	var n_cnt := 0
+	for iz in range(CNZ):
+		var z := Z0 + (iz + 0.5) * CS
+		for ix in range(CNX):
+			var x := X0 + (ix + 0.5) * CS
+			var d := _d(x, z)
+			var td := _trk_dist_at(x, z)
+			var hrel := _hg(x, z) - FLAT_Y
+			var sl := _slope(x, z)
+			var a := smoothstep(KEEP_FLAT + 1.5, KEEP_FLAT + 7.0, d)
+			a *= smoothstep(2.7, 5.5, td)
+			a *= 1.0 - smoothstep(0.34, 0.56, sl)
+			a *= 1.0 - smoothstep(55.0, 88.0, hrel)
+			var fo := n_forest.get_noise_2d(x, z) + n_forest2.get_noise_2d(x, z) * 0.18
+			var forest := clampf((fo - 0.0) / 0.2, 0.0, 1.0)
+			var i := (iz * CNX + ix) * 2
+			out[i] = int(clampf(a, 0.0, 1.0) * 255.0)
+			out[i + 1] = int(forest * 255.0)
+			if a > 0.5:
+				n_cnt += 1
+	_say("Flora-Maske: %d von %d Zellen Wiese" % [n_cnt, CNX * CNZ])
+	return out
+
 
 # ================================================================ Schreiben ==
-func _write_all(trees: PackedFloat32Array, rocks: PackedFloat32Array) -> void:
+func _write_all(trees: PackedFloat32Array, rocks: PackedFloat32Array, flora: PackedByteArray) -> void:
 	var abs_dir := ProjectSettings.globalize_path(DATA_DIR)
 	DirAccess.make_dir_recursive_absolute(abs_dir)
 	var hf := FileAccess.open(DATA_DIR + "/height.bin", FileAccess.WRITE)
@@ -623,6 +757,18 @@ func _write_all(trees: PackedFloat32Array, rocks: PackedFloat32Array) -> void:
 	var rf := FileAccess.open(DATA_DIR + "/rocks.bin", FileAccess.WRITE)
 	rf.store_buffer(rocks.to_byte_array())
 	rf.close()
+	var ff := FileAccess.open(DATA_DIR + "/flora_mask.bin", FileAccess.WRITE)
+	ff.store_buffer(flora)
+	ff.close()
+	var tjs := []
+	for t in tracks:
+		var arr := []
+		for i in range(0, t.size(), 5):
+			arr.append([snappedf(t[i].x, 0.1), snappedf(t[i].y, 0.01), snappedf(t[i].z, 0.1)])
+		tjs.append(arr)
+	var jf := FileAccess.open(DATA_DIR + "/tracks.json", FileAccess.WRITE)
+	jf.store_string(JSON.stringify(tjs))
+	jf.close()
 
 	await process_frame
 	var terrain := Terrain3D.new()
